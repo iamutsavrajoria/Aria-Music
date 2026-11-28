@@ -20,7 +20,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +90,9 @@ data class LibraryActions(
 @Composable
 fun LibraryContent(state: LibraryUiState, actions: LibraryActions, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize()) {
-        TabRow(selectedTabIndex = state.tab.ordinal) {
+        // Scrolls sideways, so the four tabs stay reachable at 2x font and with long translations (a fixed-width row would clip them).
+        @Suppress("DEPRECATION")
+        ScrollableTabRow(selectedTabIndex = state.tab.ordinal, edgePadding = 8.dp) {
             LibraryTab.entries.forEach { t ->
                 Tab(
                     selected = t == state.tab, onClick = { actions.onTab(t) },

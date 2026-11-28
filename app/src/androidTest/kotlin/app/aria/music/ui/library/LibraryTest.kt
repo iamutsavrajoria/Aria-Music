@@ -77,6 +77,11 @@ class LibraryTest {
         assertEquals(listOf("menu:Song 1:UNLIKE"), log)
     }
 
+    @Test fun everyTabIsReachableAtBigFontsAndPseudolocale() {
+        show(state(songs(3)), pseudo = true, fontScale = 2f)
+        for (t in LibraryTab.entries) rule.onNodeWithTag("library:tab:${t.name}").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        rule.onNodeWithTag("library:tab:PLAYLISTS").performClick(); assertEquals(listOf("tab:PLAYLISTS"), log)
+    }
     @Test fun survivesPseudolocaleAndBigFonts() { show(state(songs(3)), pseudo = true, fontScale = 2f); rule.onNodeWithTag("library:tab:SONGS").assertIsDisplayed() }
 
     @Test fun theFilterFieldHasARealLabel() {
