@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import app.aria.domain.AppSettings
 import app.aria.domain.NowPlayingSkin
@@ -51,10 +52,14 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
         val nowPlayingSkin = stringPreferencesKey("now_playing_skin")
     }
 
-    /** A read failure emits defaults and then retries, so the flow never completes because of an IOException. */
+    /**
+     * A read failure emits defaults and then retries, so the flow never completes because of an IOException.
+     * The defaults carry onboardingDone = true: a file that cannot be read is far more likely a returning user than a first run,
+     * and a transient failure must not show onboarding again. (A first-run user who hits a failure skips it; the next successful read corrects every other value.)
+     */
     override val settings: Flow<AppSettings> = store.data
         .retryWhen { e, _ ->
-            if (e is IOException) { emit(emptyPreferences()); delay(RETRY_DELAY_MS); true } else false
+            if (e is IOException) { emit(preferencesOf(Keys.onboardingDone to true)); delay(RETRY_DELAY_MS); true } else false
         }
         .map { it.toSettings() }
         .distinctUntilChanged()

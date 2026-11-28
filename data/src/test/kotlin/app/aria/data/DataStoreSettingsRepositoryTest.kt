@@ -105,8 +105,17 @@ class DataStoreSettingsRepositoryTest {
         }
         val repo = DataStoreSettingsRepository(store)
         val seen = withTimeout(10_000) { repo.settings.take(2).toList() }
-        assertEquals(AppSettings(), seen[0]); assertEquals(60_000L, seen[1].historyThresholdMs)
+        assertEquals(AppSettings(onboardingDone = true), seen[0]); assertEquals(60_000L, seen[1].historyThresholdMs)
         repo.update { it.copy(endlessRadio = false) } // a failed write must not throw
+    }
+
+    @Test fun aReadFailureNeverReportsOnboardingAsPending() = runBlocking {
+        val store = object : DataStore<Preferences> {
+            override val data: Flow<Preferences> = flow { throw IOException("disk") }
+            override suspend fun updateData(transform: suspend (Preferences) -> Preferences): Preferences = throw IOException("disk")
+        }
+        val first = withTimeout(10_000) { DataStoreSettingsRepository(store).settings.first() }
+        assertEquals(true, first.onboardingDone)
     }
 
     @Test fun skinPersistsAndUnknownValuesFallBack() = runBlocking {
