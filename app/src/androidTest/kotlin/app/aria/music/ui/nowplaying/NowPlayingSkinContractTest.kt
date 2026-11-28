@@ -3,6 +3,7 @@ package app.aria.music.ui.nowplaying
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -12,6 +13,7 @@ import app.aria.music.R
 import app.aria.music.player.PlayerStatus
 import app.aria.music.ui.AriaTestTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,8 +35,8 @@ class NowPlayingSkinContractTest(private val name: String, private val skin: Ski
     private fun str(id: Int, vararg a: Any) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.getString(id, *a)
     private fun plural(id: Int, n: Int) = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext.resources.getQuantityString(id, n, n)
     private val track = Track(TrackId.youtube("dQw4w9WgXcQ"), "Title", listOf("Artist"), 200_000, null)
-    private fun content(status: PlayerStatus = PlayerStatus.PAUSED, liked: Boolean = false, shuffle: Boolean = false, repeat: RepeatMode = RepeatMode.OFF, sleep: SleepTimer? = null) =
-        NowPlayingUiState.Content(track, status, 200_000, shuffle, repeat, sleep, liked, 3, 0, 15)
+    private fun content(status: PlayerStatus = PlayerStatus.PAUSED, liked: Boolean = false, shuffle: Boolean = false, repeat: RepeatMode = RepeatMode.OFF, sleep: SleepTimer? = null, durationMs: Long = 200_000) =
+        NowPlayingUiState.Content(track, status, durationMs, shuffle, repeat, sleep, liked, 3, 0, 15)
     private val log = mutableListOf<String>()
     private val actions = NowPlayingActions(
         { log += "back" }, { log += "toggle" }, { log += "next" }, { log += "previous" }, { log += "seek:$it" }, { log += "shuffle:$it" }, { log += "repeat" },
@@ -119,4 +121,36 @@ class NowPlayingSkinContractTest(private val name: String, private val skin: Ski
     @Test fun errorBannerSurvivesPseudolocaleAndBigFonts() {
         show(content(PlayerStatus.ERROR), pseudo = true, fontScale = 2f); tag(TAG_NP_ERROR).assertIsDisplayed()
     }
+
+    @Test fun seekCommitsOnceOnReleaseNotPerTick() {
+        show(content())
+        tag(TAG_NP_SEEK).performTouchInput { down(Offset(width * 0.2f, centerY)); moveTo(Offset(width * 0.4f, centerY)); moveTo(Offset(width * 0.6f, centerY)) }
+        rule.waitForIdle(); assertEquals(emptyList<String>(), log)
+        tag(TAG_NP_SEEK).performTouchInput { moveTo(Offset(width * 0.5f, centerY)); up() }
+        rule.waitForIdle()
+        assertEquals(1, log.size); assertTrue(log.single().startsWith("seek:"))
+        val ms = log.single().removePrefix("seek:").toLong()
+        assertTrue("seek landed at $ms", ms in 80_000L..120_000L)
+    }
+
+    @Test fun seekCommitIsClampedToTheDuration() {
+        show(content())
+        tag(TAG_NP_SEEK).performTouchInput { down(Offset(width * 0.5f, centerY)); moveTo(Offset(width * 3f, centerY)); up() }
+        rule.waitForIdle(); assertEquals(listOf("seek:200000"), log)
+    }
+
+    @Test fun seekCommitIsClampedAtTheStart() {
+        show(content())
+        tag(TAG_NP_SEEK).performTouchInput { down(Offset(width * 0.5f, centerY)); moveTo(Offset(-width * 3f, centerY)); up() }
+        rule.waitForIdle(); assertEquals(listOf("seek:0"), log)
+    }
+
+    @Test fun seekBarIsDisabledWithoutADuration() {
+        show(content(durationMs = 0))
+        tag(TAG_NP_SEEK).assertIsNotEnabled()
+        tag(TAG_NP_SEEK).performTouchInput { down(Offset(width * 0.5f, centerY)); moveTo(Offset(width * 0.9f, centerY)); up() }
+        rule.waitForIdle(); assertEquals(emptyList<String>(), log)
+    }
+
+    @Test fun seekBarIsEnabledWithADuration() { show(content()); tag(TAG_NP_SEEK).assertIsEnabled() }
 }

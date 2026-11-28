@@ -85,7 +85,7 @@ class SettingsTest {
 
     @Test fun skinSelectorOffersBothStyles() {
         show(); node(TAG_SETTINGS_SKIN)
-        val material = rule.onNodeWithText(str(R.string.settings_skin_material)); val apple = rule.onNodeWithText(str(R.string.settings_skin_apple))
+        val material = rule.onNodeWithText(str(R.string.settings_skin_material)); val apple = rule.onNodeWithText(str(R.string.settings_skin_rounded))
         material.assertIsSelected().assertHeightIsAtLeast(48.dp)
         apple.assertIsNotSelected().assertHeightIsAtLeast(48.dp).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.RadioButton)).performClick()
         assertEquals(listOf("skin:APPLE"), log)
@@ -93,7 +93,7 @@ class SettingsTest {
 
     @Test fun skinSelectorShowsTheStoredStyle() {
         show(SettingsUiState.Content(AppSettings(nowPlayingSkin = NowPlayingSkin.APPLE))); node(TAG_SETTINGS_SKIN)
-        rule.onNodeWithText(str(R.string.settings_skin_apple)).assertIsSelected()
+        rule.onNodeWithText(str(R.string.settings_skin_rounded)).assertIsSelected()
         rule.onNodeWithText(str(R.string.settings_skin_material)).assertIsNotSelected()
     }
 

@@ -151,4 +151,18 @@ class NowPlayingViewModelTest {
         e.settings.update { it.copy(nowPlayingSkin = NowPlayingSkin.APPLE) }; runCurrent()
         assertEquals(NowPlayingSkin.APPLE, e.vm.skin.value)
     }
+
+    @Test fun skinIsUnknownUntilTheStoredSettingArrivesAndNeverShowsTheDefaultFirst() = runTest {
+        val stored = kotlinx.coroutines.flow.MutableSharedFlow<AppSettings>()
+        val slow = object : SettingsRepository {
+            override val settings = stored
+            override suspend fun update(transform: (AppSettings) -> AppSettings) {}
+        }
+        val vm = NowPlayingViewModel(PlayerController(FakePlaybackEngine(), ServiceLauncher { }, backgroundScope), FakeLibraryRepository(), slow)
+        val seen = mutableListOf<NowPlayingSkin?>()
+        backgroundScope.launch { vm.skin.collect { seen += it } }; runCurrent()
+        assertNull(vm.skin.value)
+        stored.emit(AppSettings(nowPlayingSkin = NowPlayingSkin.APPLE)); runCurrent()
+        assertEquals(listOf(null, NowPlayingSkin.APPLE), seen)
+    }
 }

@@ -3,6 +3,7 @@ package app.aria.music.ui.nowplaying
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.aria.domain.AppSettings
 import app.aria.domain.LibraryRepository
 import app.aria.domain.NowPlayingSkin
 import app.aria.domain.SettingsRepository
@@ -41,8 +42,9 @@ class NowPlayingViewModel @Inject constructor(
         else NowPlayingUiState.Content(item.track, ui.status, if (ui.durationMs > 0) ui.durationMs else item.track.durationMs ?: 0L, ui.shuffle, ui.repeat, ui.sleepTimer, liked, ui.queue.size, ui.currentIndex, sleepDefault)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingUiState.Empty)
 
-    val skin: StateFlow<NowPlayingSkin> = settings.settings.map { it.nowPlayingSkin }.distinctUntilChanged()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), NowPlayingSkin.MATERIAL)
+    /** null until the stored setting has been read, so a user of the other skin never sees the default one flash. */
+    val skin: StateFlow<NowPlayingSkin?> = settings.settings.map<AppSettings, NowPlayingSkin?> { it.nowPlayingSkin }.distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** Read only by the seek bar and its time labels, so a tick never recomposes anything else. */
     val positionMs: StateFlow<Long> = controller.positionMs

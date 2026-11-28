@@ -2,6 +2,9 @@
 package app.aria.music.ui.nowplaying
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -26,9 +29,16 @@ fun NowPlayingScreen(onBack: () -> Unit, onOpenQueue: () -> Unit, viewModel: Now
     val position = viewModel.positionMs.collectAsStateWithLifecycle()
     val actions = remember(viewModel, onBack, onOpenQueue) { viewModel.actions(onBack, onOpenQueue) }
     val skin by viewModel.skin.collectAsStateWithLifecycle()
+    NowPlayingForSkin(skin, state, { position.value }, actions)
+}
+
+/** Picks the layout; while the stored skin is unknown (null) only the background shows, so no wrong layout flashes. */
+@Composable
+internal fun NowPlayingForSkin(skin: NowPlayingSkin?, state: NowPlayingUiState, positionMs: () -> Long, actions: NowPlayingActions) {
     when (skin) {
-        NowPlayingSkin.MATERIAL -> NowPlayingContent(state, { position.value }, actions)
-        NowPlayingSkin.APPLE -> AppleNowPlayingContent(state, { position.value }, actions)
+        null -> Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {}
+        NowPlayingSkin.MATERIAL -> NowPlayingContent(state, positionMs, actions)
+        NowPlayingSkin.APPLE -> AppleNowPlayingContent(state, positionMs, actions)
     }
 }
 

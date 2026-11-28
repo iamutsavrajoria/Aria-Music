@@ -192,7 +192,7 @@ private fun SleepRow(minutes: Int, onChange: (Int) -> Unit) {
 @Composable
 private fun SkinSelector(selected: NowPlayingSkin, onSelect: (NowPlayingSkin) -> Unit) {
     Column(Modifier.fillMaxWidth().selectableGroup().testTag(TAG_SETTINGS_SKIN)) {
-        for ((skin, label) in listOf(NowPlayingSkin.MATERIAL to R.string.settings_skin_material, NowPlayingSkin.APPLE to R.string.settings_skin_apple)) {
+        for ((skin, label) in listOf(NowPlayingSkin.MATERIAL to R.string.settings_skin_material, NowPlayingSkin.APPLE to R.string.settings_skin_rounded)) {
             val isSelected = skin == selected
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 56.dp)

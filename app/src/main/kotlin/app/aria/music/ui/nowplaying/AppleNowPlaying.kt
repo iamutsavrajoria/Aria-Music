@@ -41,7 +41,7 @@ import app.aria.music.ui.common.AriaIcons
 private val ArtworkShape = RoundedCornerShape(20.dp)
 
 /**
- * The Apple-style skin of Now Playing: big rounded artwork with a shadow, centred title, and the seek bar and
+ * The rounded (APPLE enum value, kept for stored settings; the name is internal only) skin of Now Playing: big rounded artwork with a shadow, centred title, and the seek bar and
  * a round play button on a glass panel. It adds no behaviour; every control, tag and description is the Material skin's.
  */
 @Composable
