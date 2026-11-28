@@ -39,6 +39,7 @@
     <string name="msg_history_failed">Could not update your search history</string>
     <string name="msg_refresh_failed">Could not refresh. Showing saved content.</string>
     <string name="msg_queue_windowed">Queued %1$s of %2$s songs, starting from the one you tapped</string>
+    <string name="msg_queue_shuffled">Queued a random %1$s of %2$s songs</string>
     <string name="notif_title">Show playback controls?</string>
     <string name="notif_body">Android needs your permission to show the player in the notification shade and on the lock screen. Music plays either way.</string>
     <string name="notif_allow">Allow</string>
@@ -168,5 +169,6 @@
     <string name="playlist_pick_title">Add to playlist</string>
     <string name="playlist_added_to">Added to %1$s</string>
     <string name="playlist_add_failed">Could not add the song</string>
+    <string name="playlist_created_empty">Created %1$s, but the song could not be added. It is in the list below; pick it to try again.</string>
     <string name="playlist_done">Done</string>
 </resources>

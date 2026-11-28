@@ -33,6 +33,11 @@ class PlayerMessageTextTest {
         assertEquals("Queued 500 of 1,200 songs, starting from the one you tapped", PlayerMessage.QueueWindowed(500, 1_200).text(r))
     }
 
+    @Test fun shuffledQueueSaysRandom() {
+        Locale.setDefault(Locale.US)
+        assertEquals("Queued a random 500 of 1,200 songs", PlayerMessage.QueueShuffled(500, 1_200).text(r))
+    }
+
     @Test fun queueFullUsesThePluralAndTheRealCap() {
         Locale.setDefault(Locale.US)
         assertEquals(500, PlayerController.QUEUE_CAP)

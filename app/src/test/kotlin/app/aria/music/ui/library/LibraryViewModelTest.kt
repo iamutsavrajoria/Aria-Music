@@ -79,6 +79,13 @@ class LibraryViewModelTest {
         assertEquals(e.engine.playNowCalls[0].first.toSet(), e.engine.playNowCalls[1].first.toSet())
     }
 
+    @Test fun shuffleAllOverTheCapQueuesARandomSelectionAndSaysSo() = runTest(dispatcher) {
+        val e = Env(backgroundScope); Samples.tracks(700).forEach { e.fake.setInLibrary(it, true) }
+        e.vm.shuffleAll()
+        assertEquals(500, e.engine.playNowCalls.single().first.size)
+        assertEquals(listOf<PlayerMessage>(PlayerMessage.QueueShuffled(500, 700)), e.messages)
+    }
+
     @Test fun playAllRespectsTheFilter() = runTest(dispatcher) {
         val e = Env(backgroundScope); e.fake.setInLibrary(Samples.track(1, "Banana"), true); e.fake.setInLibrary(Samples.track(2, "Cherry"), true)
         e.vm.setQuery("ban"); e.vm.playAll()

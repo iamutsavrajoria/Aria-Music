@@ -90,7 +90,7 @@ class AlbumViewModel @Inject constructor(
 
     /** [PlayerController.play] windows a list above the queue cap around the tapped song and says so. */
     fun play(index: Int = 0) = controller.play(tracks(), index)
-    fun shuffle() = controller.play(tracks().shuffled(), 0)
+    fun shuffle() = controller.playShuffled(tracks())
     fun addToQueue() { tracks().let { if (it.isNotEmpty()) controller.addToQueue(it) } }
 
     private val writes = Mutex()

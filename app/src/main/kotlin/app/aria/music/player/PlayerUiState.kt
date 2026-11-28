@@ -27,6 +27,8 @@ sealed interface PlayerMessage {
     data class TrackSkipped(val title: String, val reason: SkipReason) : PlayerMessage
     data object TooManyFailures : PlayerMessage
     data class QueueWindowed(val queued: Int, val total: Int) : PlayerMessage
+    /** Shuffle of a list above the queue cap: [queued] randomly chosen songs of [total] were queued. */
+    data class QueueShuffled(val queued: Int, val total: Int) : PlayerMessage
     data class QueueFull(val dropped: Int) : PlayerMessage
     /** A like/unlike could not be saved (database error). */
     data object LikeFailed : PlayerMessage

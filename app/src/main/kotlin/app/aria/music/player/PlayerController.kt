@@ -43,6 +43,20 @@ class PlayerController @Inject constructor(
         }
     }
 
+    /**
+     * Shuffle play. Above the queue cap a random [QUEUE_CAP] songs are queued (so every song has the same chance) and the
+     * message says so; [play] would instead cut the list at the first song, which for a shuffle would be a wrong promise.
+     */
+    fun playShuffled(tracks: List<Track>) {
+        if (tracks.isEmpty()) return
+        val mixed = tracks.shuffled()
+        if (mixed.size <= QUEUE_CAP) { play(mixed, 0); return }
+        startService()
+        val window = mixed.subList(0, QUEUE_CAP)
+        engine.playNow(window, 0)
+        channel.trySend(PlayerMessage.QueueShuffled(window.size, mixed.size))
+    }
+
     fun playNext(track: Track) { startService(); engine.playNext(track) }
 
     fun addToQueue(tracks: List<Track>) {

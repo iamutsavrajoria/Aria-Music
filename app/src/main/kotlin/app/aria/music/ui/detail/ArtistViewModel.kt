@@ -93,7 +93,7 @@ class ArtistViewModel @Inject constructor(
     private fun top(): List<Track> = (load.value as? Load.Done)?.detail?.topTracks.orEmpty()
 
     fun playTop() = controller.play(top(), 0)
-    fun shuffleTop() = controller.play(top().shuffled(), 0)
+    fun shuffleTop() = controller.playShuffled(top())
     fun playShelfSongs(tracks: List<Track>, index: Int) = controller.play(tracks, index)
 
     private val writes = Mutex()

@@ -99,7 +99,7 @@ class LibraryViewModel @Inject constructor(
     fun play(tracks: List<Track>, index: Int) = controller.play(tracks, index)
     private fun visibleTracks(): List<Track> = (state.value.content as? LibraryContent.Songs)?.rows?.map { it.track }.orEmpty()
     fun playAll() { visibleTracks().let { if (it.isNotEmpty()) controller.play(it, 0) } }
-    fun shuffleAll() { visibleTracks().let { if (it.isNotEmpty()) controller.play(it.shuffled(), 0) } }
+    fun shuffleAll() { visibleTracks().let { if (it.isNotEmpty()) controller.playShuffled(it) } }
 
     /** A blank name is ignored (the dialog does not offer it either); the new playlist appears through the Playlists flow. */
     fun createPlaylist(name: String) {

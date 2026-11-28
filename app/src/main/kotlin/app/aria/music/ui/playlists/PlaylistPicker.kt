@@ -42,6 +42,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit, viewModel: Playlist
     val scope = rememberCoroutineScope()
     var added by rememberSaveable { mutableStateOf<String?>(null) }
     var failed by rememberSaveable { mutableStateOf(false) }
+    var emptyCreated by rememberSaveable { mutableStateOf<String?>(null) }
     var naming by rememberSaveable { mutableStateOf(false) }
 
     // A real dismissal (Cancel, Done, tap outside) must not leave a half-created playlist for the next dialog to reuse.
@@ -51,8 +52,8 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit, viewModel: Playlist
     /** [onSettled] runs when the add had an outcome other than Busy (a Busy tap changed nothing, so whatever the person typed stays on screen). */
     fun run(name: String, onSettled: () -> Unit = {}, block: suspend () -> PlaylistPickerViewModel.Outcome) {
         scope.launch {
-            val next = try { PickerState(added, failed).after(block(), name) } catch (e: CancellationException) { throw e } catch (e: Exception) { PickerState(added, failed = true) }
-            if (next != null) { added = next.added; failed = next.failed; onSettled() }
+            val next = try { PickerState(added, failed, emptyCreated).after(block(), name) } catch (e: CancellationException) { throw e } catch (e: Exception) { PickerState(added, failed, emptyCreated).afterFailure(viewModel.emptyCreatedName) }
+            if (next != null) { added = next.added; failed = next.failed; emptyCreated = next.emptyCreated; onSettled() }
         }
     }
 
@@ -73,7 +74,7 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit, viewModel: Playlist
             } else {
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp)) {
                     if (failed) item(key = "failed") {
-                        Text(stringResource(R.string.playlist_add_failed), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                        Text(emptyCreated?.let { stringResource(R.string.playlist_created_empty, it) } ?: stringResource(R.string.playlist_add_failed), Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
                     }
                     item(key = "new") { PickerRow(stringResource(R.string.playlist_new), Modifier.testTag(TAG_PICKER_NEW)) { naming = true } }
                     items(playlists, key = { "p:" + it.id }) { p ->
@@ -92,12 +93,15 @@ fun AddToPlaylistDialog(track: Track, onDismiss: () -> Unit, viewModel: Playlist
 }
 
 /** What the dialog shows after an add. */
-internal data class PickerState(val added: String?, val failed: Boolean) {
+internal data class PickerState(val added: String?, val failed: Boolean, val emptyCreated: String? = null) {
+    /** An add threw: [emptyCreated] is the playlist that was created for it and is still empty (null when none was), which the dialog names so it is not a silent leftover. */
+    fun afterFailure(emptyCreated: String?) = copy(failed = true, emptyCreated = emptyCreated)
+
     /** The state after [outcome], or null when nothing changed (Busy: another add is running, so the typed name must stay on screen). */
     fun after(outcome: PlaylistPickerViewModel.Outcome, name: String): PickerState? = when (outcome) {
         is PlaylistPickerViewModel.Outcome.Added -> PickerState(name, failed = false)
         PlaylistPickerViewModel.Outcome.Busy -> null
-        PlaylistPickerViewModel.Outcome.BlankName -> copy(failed = true)
+        PlaylistPickerViewModel.Outcome.BlankName -> copy(failed = true, emptyCreated = null)
     }
 }
 

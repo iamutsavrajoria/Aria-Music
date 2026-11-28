@@ -100,7 +100,7 @@ class PlaylistViewModel @Inject constructor(
 
     /** Play, Shuffle and Add to queue use the songs loaded so far; [PlayerController] windows a list above the queue cap. */
     fun play(index: Int = 0) = controller.play(tracks(), index)
-    fun shuffle() = controller.play(tracks().shuffled(), 0)
+    fun shuffle() = controller.playShuffled(tracks())
     fun addToQueue() { tracks().let { if (it.isNotEmpty()) controller.addToQueue(it) } }
 
     fun trackAction(t: Track, a: TrackMenuAction) = runTrackAction(library, controller, t, a)

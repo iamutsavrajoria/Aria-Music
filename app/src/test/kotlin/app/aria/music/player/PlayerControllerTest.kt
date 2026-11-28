@@ -61,6 +61,25 @@ class PlayerControllerTest {
         assertEquals(PlayerMessage.QueueWindowed(300, 1_200), msgs.last())
     }
 
+    @Test fun shuffleOfALongListQueuesARandomCapAndSaysSo() = runTest {
+        val engine = FakePlaybackEngine(); val c = controller(engine); val msgs = collectMessages(c)
+        val tracks = Samples.tracks(1_200)
+        c.playShuffled(tracks); runCurrent()
+        val (queued, start) = engine.playNowCalls.single()
+        assertEquals(500, queued.size); assertEquals(0, start)
+        assertEquals(500, queued.toSet().size); assertTrue(tracks.containsAll(queued))
+        assertNotEquals(tracks.take(500), queued)   // a random pick, not the first 500 (1 in 10^1000 to fail by chance)
+        assertEquals(listOf<PlayerMessage>(PlayerMessage.QueueShuffled(500, 1_200)), msgs)
+    }
+
+    @Test fun shuffleOfAShortListQueuesEverythingSilentlyAndEmptyDoesNothing() = runTest {
+        val engine = FakePlaybackEngine(); val c = controller(engine); val msgs = collectMessages(c)
+        c.playShuffled(emptyList()); runCurrent(); assertTrue(engine.playNowCalls.isEmpty())
+        val tracks = Samples.tracks(500)
+        c.playShuffled(tracks); runCurrent()
+        assertEquals(tracks.toSet(), engine.playNowCalls.single().first.toSet()); assertEquals(emptyList<PlayerMessage>(), msgs)
+    }
+
     @Test fun shortListsQueueEverythingSilently() = runTest {
         val engine = FakePlaybackEngine(); val c = controller(engine); val msgs = collectMessages(c)
         c.play(Samples.tracks(500), 250); runCurrent()

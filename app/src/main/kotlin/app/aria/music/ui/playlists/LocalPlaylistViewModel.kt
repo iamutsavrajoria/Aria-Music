@@ -60,7 +60,7 @@ class LocalPlaylistViewModel @Inject constructor(
     }
 
     fun play(index: Int = 0) { val r = rows(); if (r.isNotEmpty()) controller.play(r.map { it.track }, index) }
-    fun shuffle() { val r = rows(); if (r.isNotEmpty()) controller.play(r.map { it.track }.shuffled(), 0) }
+    fun shuffle() { val r = rows(); if (r.isNotEmpty()) controller.playShuffled(r.map { it.track }) }
     fun addToQueue() { val r = rows(); if (r.isNotEmpty()) controller.addToQueue(r.map { it.track }) }
 
     fun rename(name: String) { val n = PlaylistNames.clean(name) ?: return; write { playlists.rename(id, n) } }

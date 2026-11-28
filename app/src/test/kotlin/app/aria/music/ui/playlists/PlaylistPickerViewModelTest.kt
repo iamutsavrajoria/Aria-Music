@@ -50,6 +50,19 @@ class PlaylistPickerViewModelTest {
         vm.createAndAdd("Mix", Samples.track(2)); assertEquals(2, base.playlists("", LibrarySort.TITLE).first().size)
     }
 
+    @Test fun aFailedAddAfterCreatingNamesTheEmptyPlaylistUntilItIsFilledOrDismissed() = runTest(dispatcher) {
+        val base = FakePlaylistRepository(); var fail = true
+        val repo = object : PlaylistRepository by base { override suspend fun addTracks(id: String, tracks: List<Track>) { if (fail) error("db"); base.addTracks(id, tracks) } }
+        val vm = PlaylistPickerViewModel(repo)
+        assertNull(vm.emptyCreatedName)
+        assertFailsWith<IllegalStateException> { vm.createAndAdd("Mix", Samples.track(1)) }
+        assertEquals("Mix", vm.emptyCreatedName)
+        fail = false; vm.createAndAdd("Mix", Samples.track(1)); assertNull(vm.emptyCreatedName)
+        fail = true
+        assertFailsWith<IllegalStateException> { vm.createAndAdd("Two", Samples.track(2)) }
+        assertEquals("Two", vm.emptyCreatedName); vm.dismissed(); assertNull(vm.emptyCreatedName)
+    }
+
     @Test fun aDismissedDialogDoesNotLeaveAPlaylistForTheNextOneToReuse() = runTest(dispatcher) {
         val base = FakePlaylistRepository(); var fail = true
         val repo = object : PlaylistRepository by base { override suspend fun addTracks(id: String, tracks: List<Track>) { if (fail) error("db"); base.addTracks(id, tracks) } }

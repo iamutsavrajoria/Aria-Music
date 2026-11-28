@@ -40,6 +40,9 @@ class PlaylistPickerViewModel @Inject constructor(private val repo: PlaylistRepo
     private data class Created(val name: String, val trackId: TrackId, val playlistId: String)
     private var created: Created? = null
 
+    /** The name of a playlist this dialog created whose first song could not be added, so the screen can say it exists and is empty; null otherwise. */
+    val emptyCreatedName: String? get() = created?.name
+
     /** Bumped by every dismissal: a create that was already running when the dialog went away must not leave a remembered playlist behind. */
     private var epoch = 0
 
