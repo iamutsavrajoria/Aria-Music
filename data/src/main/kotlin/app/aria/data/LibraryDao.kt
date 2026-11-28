@@ -38,6 +38,7 @@ abstract class LibraryDao : TrackWriterDao() {
     abstract fun artists(q: String, byTitle: Int): Flow<List<ArtistRow>>
 
     @Query("SELECT EXISTS(SELECT 1 FROM song WHERE id = :id AND liked = 1)") abstract fun isLiked(id: String): Flow<Boolean>
+    @Query("SELECT id FROM song WHERE liked = 1 AND id IN (:ids)") abstract fun likedIds(ids: List<String>): Flow<List<String>>
     @Query("SELECT EXISTS(SELECT 1 FROM song WHERE id = :id AND inLibrary IS NOT NULL)") abstract fun isInLibrary(id: String): Flow<Boolean>
     @Query("SELECT EXISTS(SELECT 1 FROM album WHERE id = :id AND inLibrary IS NOT NULL)") abstract fun isAlbumSaved(id: String): Flow<Boolean>
     @Query("SELECT EXISTS(SELECT 1 FROM artist WHERE id = :id AND bookmarkedAt IS NOT NULL)") abstract fun isArtistFollowed(id: String): Flow<Boolean>

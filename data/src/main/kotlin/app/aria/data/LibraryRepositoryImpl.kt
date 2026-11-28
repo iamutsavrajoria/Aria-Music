@@ -5,6 +5,8 @@ import app.aria.data.entities.AlbumEntity
 import app.aria.data.entities.ArtistEntity
 import app.aria.domain.*
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import java.time.Instant
 import java.time.LocalDateTime
@@ -24,6 +26,13 @@ class LibraryRepositoryImpl(
     override fun artists(query: String, sort: LibrarySort): Flow<List<ArtistRef>> =
         dao.artists(query.escapeLike(), sort.flag()).map { rows -> rows.map { it.toRef() } }
     override fun isLiked(id: TrackId) = dao.isLiked(id.raw)
+    override fun likedIds(ids: Collection<TrackId>): Flow<Set<TrackId>> {
+        val distinct = ids.distinct()
+        if (distinct.isEmpty()) return flowOf(emptySet())
+        // One IN query per chunk keeps every statement under SQLite's bound-variable limit (999 before API 30).
+        val chunks = distinct.chunked(LIKED_CHUNK).map { chunk -> dao.likedIds(chunk.map { it.raw }).map { rows -> rows.mapNotNullTo(HashSet()) { runCatching { TrackId.parse(it) }.getOrNull() } } }
+        return if (chunks.size == 1) chunks.single() else combine(chunks) { parts -> parts.fold(emptySet<TrackId>()) { a, b -> a + b } }
+    }
     override fun isInLibrary(id: TrackId) = dao.isInLibrary(id.raw)
     override fun isAlbumSaved(id: String) = dao.isAlbumSaved(id)
     override fun isArtistFollowed(id: String) = dao.isArtistFollowed(id)
@@ -44,4 +53,6 @@ class LibraryRepositoryImpl(
         if (followed) dao.followArtist(ArtistEntity(id = artist.id, name = artist.name, thumbnailUrl = artist.thumbnailUrl, bookmarkedAt = now()))
         else dao.unfollowArtist(artist.id)
     }
+
+    private companion object { const val LIKED_CHUNK = 500 }
 }

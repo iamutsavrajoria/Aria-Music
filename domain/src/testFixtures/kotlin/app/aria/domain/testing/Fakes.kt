@@ -84,6 +84,7 @@ class FakeLibraryRepository : LibraryRepository {
         l.filter { match(it.name, query) }.let { if (sort == LibrarySort.TITLE) it.sortedBy { a -> a.name.lowercase() } else it.reversed() }
     }
     override fun isLiked(id: TrackId) = songsState.map { it[id]?.liked == true }
+    override fun likedIds(ids: Collection<TrackId>): Flow<Set<TrackId>> = songsState.map { m -> ids.filterTo(HashSet()) { m[it]?.liked == true } }
     override fun isInLibrary(id: TrackId) = songsState.map { it[id]?.inLibrary == true }
     override fun isAlbumSaved(id: String) = albumsState.map { l -> l.any { it.id == id } }
     override fun isArtistFollowed(id: String) = artistsState.map { l -> l.any { it.id == id } }

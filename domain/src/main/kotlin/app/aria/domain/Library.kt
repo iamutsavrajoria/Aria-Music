@@ -14,6 +14,8 @@ interface LibraryRepository {
     fun albums(query: String, sort: LibrarySort): Flow<List<AlbumRef>>
     fun artists(query: String, sort: LibrarySort): Flow<List<ArtistRef>>
     fun isLiked(id: TrackId): Flow<Boolean>
+    /** The ids among [ids] that are liked, kept live. One query however many ids (the implementation splits very long lists). */
+    fun likedIds(ids: Collection<TrackId>): Flow<Set<TrackId>>
     fun isInLibrary(id: TrackId): Flow<Boolean>
     fun isAlbumSaved(id: String): Flow<Boolean>
     fun isArtistFollowed(id: String): Flow<Boolean>

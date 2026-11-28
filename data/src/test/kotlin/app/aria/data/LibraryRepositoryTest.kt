@@ -177,4 +177,23 @@ class LibraryRepositoryTest {
         assertEquals(listOf("a\\b"), songs("a\\b").map { it.track.title })
         assertTrue(songs("\\%").isEmpty())
     }
+
+    @Test fun likedIdsReturnsOnlyLikedAmongTheGivenIds() = runBlocking {
+        repo.setLiked(t(1), true); repo.setInLibrary(t(2), true); repo.setLiked(t(3), true); repo.setLiked(t(3), false)
+        assertEquals(setOf(t(1).id), repo.likedIds(listOf(t(1).id, t(2).id, t(3).id, t(4).id)).first())
+        assertTrue(repo.likedIds(emptyList()).first().isEmpty())
+    }
+
+    @Test fun likedIdsHandlesMoreIdsThanOneQueryCanBind() = runBlocking {
+        val tracks = (1..1_100).map { t(it) }
+        repo.setLiked(tracks[0], true); repo.setLiked(tracks[600], true); repo.setLiked(tracks[1_099], true)
+        assertEquals(setOf(tracks[0].id, tracks[600].id, tracks[1_099].id), repo.likedIds(tracks.map { it.id }).first())
+    }
+
+    @Test fun likedIdsFollowsLaterChanges() = runBlocking {
+        val ids = listOf(t(1).id, t(2).id)
+        assertTrue(repo.likedIds(ids).first().isEmpty())
+        repo.setLiked(t(2), true)
+        assertEquals(setOf(t(2).id), repo.likedIds(ids).first())
+    }
 }

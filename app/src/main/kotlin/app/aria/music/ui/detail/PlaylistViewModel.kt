@@ -91,7 +91,7 @@ class PlaylistViewModel @Inject constructor(
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val liked = core.map { (it as? PlaylistUiState.Content)?.detail?.tracks.orEmpty() }.distinctUntilChanged()
-        .flatMapLatest { if (it.isEmpty()) flowOf(emptySet()) else library.likedAmong(it, LIKED_LIMIT) }
+        .flatMapLatest { if (it.isEmpty()) flowOf(emptySet()) else library.likedAmong(it) }
 
     val state: StateFlow<PlaylistUiState> = combine(core, liked) { s, l -> if (s is PlaylistUiState.Content) s.copy(liked = l) else s }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlaylistUiState.Loading)
@@ -105,5 +105,4 @@ class PlaylistViewModel @Inject constructor(
 
     fun trackAction(t: Track, a: TrackMenuAction) = runTrackAction(library, controller, t, a)
 
-    private companion object { const val LIKED_LIMIT = 300 }
 }

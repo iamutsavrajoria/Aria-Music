@@ -6,6 +6,7 @@ import app.aria.domain.testing.*
 import app.aria.music.player.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -151,7 +152,7 @@ class HomeViewModelTest {
     }
 
     @Test fun aFailingLikedLookupReadsAsNotLikedAndKeepsTheSongs() = runTest(dispatcher) {
-        val broken = object : LibraryRepository by FakeLibraryRepository() { override fun isLiked(id: TrackId) = flow<Boolean> { throw IllegalStateException("db") } }
+        val broken = object : LibraryRepository by FakeLibraryRepository() { override fun likedIds(ids: Collection<TrackId>) = flow<Set<TrackId>> { throw IllegalStateException("db") } }
         val e = Env(backgroundScope, libraryRepo = broken); e.home.quick.value = Samples.tracks(2); e.vm; advanceUntilIdle()
         assertEquals(2, e.vm.state.value.quickPicks.size); assertEquals(emptySet(), e.vm.state.value.liked)
     }
@@ -166,5 +167,50 @@ class HomeViewModelTest {
         val e = Env(backgroundScope, homeRepo = counting); e.vm; advanceUntilIdle()
         base.quick.value = Samples.tracks(2); advanceUntilIdle()
         assertEquals(1, quickCollections); assertEquals(1, recentCollections); assertEquals(2, e.vm.state.value.quickPicks.size)
+    }
+
+    @Test fun aQuickPicksFlowThatFailsOnceRecoversAndKeepsUpdating() = runTest(dispatcher) {
+        val base = FakeHomeRepository(); var collections = 0
+        val flaky = object : HomeRepository by base {
+            override fun quickPicks(limit: Int) = flow<List<Track>> { if (collections++ == 0) throw IllegalStateException("db"); emitAll(base.quick) }
+        }
+        val e = Env(backgroundScope, homeRepo = flaky); base.quick.value = Samples.tracks(2); e.vm; runCurrent()
+        assertEquals(emptyList(), e.vm.state.value.quickPicks)           // after the error: nothing shown, not stale data
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(2, e.vm.state.value.quickPicks.size)                // collected again
+        base.quick.value = Samples.tracks(3); runCurrent()
+        assertEquals(3, e.vm.state.value.quickPicks.size)                // and the flow did not end
+    }
+
+    @Test fun aCacheReadThatFailsOnceShowsLoadingThenTheCachedShelves() = runTest(dispatcher) {
+        val base = FakeHomeRepository(); var collections = 0
+        val flaky = object : HomeRepository by base {
+            override fun remote() = flow<HomeRemote?> { if (collections++ == 0) throw IllegalStateException("db"); emitAll(base.remoteState) }
+        }
+        base.revalidate = false; base.remoteState.value = HomeRemote(listOf(shelf("A")), 1L, outdated = false)
+        val e = Env(backgroundScope, homeRepo = flaky); e.vm; runCurrent()
+        assertEquals(RemoteSection.Loading, e.vm.state.value.remote)
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(listOf(ShelfState.Ready(shelf("A"))), (e.vm.state.value.remote as RemoteSection.Content).shelves)
+    }
+
+    @Test fun aCacheThatNeverReadsAndAFailingRefreshEndsAsTheErrorState() = runTest(dispatcher) {
+        val base = FakeHomeRepository()
+        val broken = object : HomeRepository by base { override fun remote() = flow<HomeRemote?> { throw IllegalStateException("db") } }
+        base.refreshResult = Result.failure(java.io.IOException())
+        val e = Env(backgroundScope, homeRepo = broken); e.vm; advanceUntilIdle()
+        assertEquals(RemoteSection.Error, e.vm.state.value.remote)
+    }
+
+    @Test fun likedLookupThatFailsOnceRecovers() = runTest(dispatcher) {
+        var collections = 0; val base = FakeLibraryRepository()
+        val flaky = object : LibraryRepository by base {
+            override fun likedIds(ids: Collection<TrackId>) = flow<Set<TrackId>> { if (collections++ == 0) throw IllegalStateException("db"); emitAll(base.likedIds(ids)) }
+        }
+        base.setLiked(Samples.track(1), true)
+        val e = Env(backgroundScope, libraryRepo = flaky); e.home.quick.value = Samples.tracks(2); e.vm; runCurrent()
+        assertEquals(emptySet(), e.vm.state.value.liked)
+        advanceTimeBy(1_500); runCurrent()
+        assertEquals(setOf(Samples.track(1).id), e.vm.state.value.liked)
     }
 }

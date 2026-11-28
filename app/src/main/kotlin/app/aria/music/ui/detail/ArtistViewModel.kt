@@ -85,7 +85,7 @@ class ArtistViewModel @Inject constructor(
             Load.Offline -> flowOf(ArtistUiState.Offline)
             is Load.Done -> combine(
                 library.isArtistFollowed(l.detail.artist.id).catch { emit(false) },
-                library.likedAmong(l.detail.songShelfTracks(), LIKED_LIMIT),
+                library.likedAmong(l.detail.songShelfTracks()),
             ) { followed, liked -> ArtistUiState.Content(l.detail, followed, liked) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ArtistUiState.Loading)
@@ -106,5 +106,4 @@ class ArtistViewModel @Inject constructor(
 
     fun trackAction(t: Track, a: TrackMenuAction) = runTrackAction(library, controller, t, a)
 
-    private companion object { const val LIKED_LIMIT = 300 }
 }

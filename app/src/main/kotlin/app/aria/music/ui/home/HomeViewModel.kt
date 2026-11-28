@@ -12,6 +12,7 @@ import app.aria.domain.TrackId
 import app.aria.music.player.PlayerController
 import app.aria.music.player.PlayerMessage
 import app.aria.music.ui.common.likedAmong
+import app.aria.music.ui.common.recovering
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,7 +20,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -90,7 +90,7 @@ class HomeViewModel @Inject constructor(
     }
 
     // An upstream throw must end as an empty or missing section, never as a crash of the shared state flow.
-    private val remoteSection: Flow<RemoteSection> = combine(home.remote().catch { emit(null) }, fresh, phase, network.online) { cache, freshShelves, p, online ->
+    private val remoteSection: Flow<RemoteSection> = combine(home.remote().recovering(null), fresh, phase, network.online) { cache, freshShelves, p, online ->
         val shelves = freshShelves ?: cache?.shelves?.map { ShelfState.Ready(it) }
         when {
             shelves != null -> RemoteSection.Content(shelves, outdated = freshShelves == null && cache?.outdated == true, refreshFailed = p == Phase.Failed)
@@ -105,8 +105,8 @@ class HomeViewModel @Inject constructor(
     /** Quick picks and recently played are collected once; the liked set follows the songs that are visible. */
     @OptIn(ExperimentalCoroutinesApi::class)
     private val local: Flow<Local> = combine(
-        home.quickPicks(LIMIT).catch { emit(emptyList()) },
-        home.recentlyPlayed(LIMIT).catch { emit(emptyList()) },
+        home.quickPicks(LIMIT).recovering(emptyList()),
+        home.recentlyPlayed(LIMIT).recovering(emptyList()),
     ) { q, r -> q to r }.flatMapLatest { (q, r) -> library.likedAmong(q + r).map { Local(q, r, it) } }
 
     val state: StateFlow<HomeUiState> = combine(local, remoteSection, phase) { l, remote, p ->

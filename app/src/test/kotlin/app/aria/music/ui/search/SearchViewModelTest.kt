@@ -152,7 +152,7 @@ class SearchViewModelTest {
     }
 
     @Test fun aFailingLikedLookupKeepsTheResultsAndReadsAsNotLiked() = runTest(dispatcher) {
-        val broken = object : LibraryRepository by FakeLibraryRepository() { override fun isLiked(id: TrackId) = flow<Boolean> { throw IllegalStateException("db") } }
+        val broken = object : LibraryRepository by FakeLibraryRepository() { override fun likedIds(ids: Collection<TrackId>) = flow<Set<TrackId>> { throw IllegalStateException("db") } }
         val e = Env(backgroundScope, libraryRepo = broken); e.search.searchResult = Result.success(results); e.vm.submit("q"); advanceUntilIdle()
         assertEquals(SearchMode.Results(results), e.vm.state.value.mode); assertEquals(emptySet(), e.vm.state.value.liked)
     }
