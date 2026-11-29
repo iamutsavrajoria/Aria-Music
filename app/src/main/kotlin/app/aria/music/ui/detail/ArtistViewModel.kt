@@ -14,6 +14,7 @@ import app.aria.domain.TrackId
 import app.aria.music.player.PlayerController
 import app.aria.music.ui.common.TrackMenuAction
 import app.aria.music.ui.common.likedAmong
+import app.aria.music.ui.common.recovering
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -22,7 +23,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
@@ -84,7 +84,7 @@ class ArtistViewModel @Inject constructor(
             Load.Failed -> flowOf(ArtistUiState.Error)
             Load.Offline -> flowOf(ArtistUiState.Offline)
             is Load.Done -> combine(
-                library.isArtistFollowed(l.detail.artist.id).catch { emit(false) },
+                library.isArtistFollowed(l.detail.artist.id).recovering(false),
                 library.likedAmong(l.detail.songShelfTracks()),
             ) { followed, liked -> ArtistUiState.Content(l.detail, followed, liked) }
         }

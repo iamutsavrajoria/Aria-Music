@@ -91,4 +91,15 @@ class ArtistViewModelTest {
         e.vm.toggleFollowed()
         assertFalse((e.vm.state.value as ArtistUiState.Content).followed); assertEquals(emptyList(), e.library.artists("", LibrarySort.TITLE).first())
     }
+
+    @Test fun aFailingFollowedLookupReadsAsNotFollowedThenRecovers() = runTest(dispatcher) {
+        var calls = 0
+        val flaky = object : LibraryRepository by FakeLibraryRepository() {
+            override fun isArtistFollowed(id: String) = flow { if (calls++ == 0) throw IllegalStateException("db"); emit(true) }
+        }
+        val e = Env(backgroundScope, library = flaky)
+        assertFalse((e.vm.state.value as ArtistUiState.Content).followed)
+        advanceTimeBy(1_100); runCurrent()
+        assertTrue((e.vm.state.value as ArtistUiState.Content).followed)
+    }
 }

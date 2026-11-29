@@ -9,6 +9,7 @@ import app.aria.domain.NowPlayingSkin
 import app.aria.domain.SettingsRepository
 import app.aria.music.player.PlayerController
 import app.aria.music.player.PlayerMessage
+import app.aria.music.ui.common.recovering
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,7 +33,7 @@ class NowPlayingViewModel @Inject constructor(
 ) : ViewModel() {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val liked: Flow<Boolean> = controller.ui.map { it.current?.track?.id }.distinctUntilChanged()
-        .flatMapLatest { id -> if (id == null) flowOf(false) else library.isLiked(id) }
+        .flatMapLatest { id -> if (id == null) flowOf(false) else library.isLiked(id).recovering(false) }
 
     val state: StateFlow<NowPlayingUiState> = combine(
         controller.ui, liked, settings.settings.map { it.sleepTimerDefaultMinutes }.distinctUntilChanged(),

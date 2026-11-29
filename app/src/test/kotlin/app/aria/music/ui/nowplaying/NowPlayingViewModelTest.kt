@@ -7,6 +7,7 @@ import app.aria.music.player.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.*
 import kotlin.test.*
@@ -54,6 +55,17 @@ class NowPlayingViewModelTest {
         assertEquals(listOf(Samples.track(2)), e.fakeLibrary.songs("", LibrarySort.TITLE).first().map { it.track })
         a.onLike(); runCurrent()
         assertFalse((e.vm.state.value as NowPlayingUiState.Content).liked)
+    }
+
+    @Test fun aFailingLikedLookupReadsAsNotLikedThenRecovers() = runTest {
+        var calls = 0
+        val flaky = object : LibraryRepository by FakeLibraryRepository() {
+            override fun isLiked(id: TrackId) = flow { if (calls++ == 0) throw IllegalStateException("db"); emit(true) }
+        }
+        val e = Env(backgroundScope, flaky); e.play(); runCurrent()
+        assertFalse((e.vm.state.value as NowPlayingUiState.Content).liked)
+        advanceTimeBy(1_100); runCurrent()
+        assertTrue((e.vm.state.value as NowPlayingUiState.Content).liked)
     }
 
     @Test fun likeFollowsTheCurrentTrackWhenItChanges() = runTest {

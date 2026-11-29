@@ -120,6 +120,17 @@ class AlbumViewModelTest {
         assertTrue(base.albums("", LibrarySort.TITLE).first().isEmpty())
     }
 
+    @Test fun aFailingSavedLookupReadsAsNotSavedThenRecovers() = runTest(dispatcher) {
+        var calls = 0
+        val flaky = object : LibraryRepository by FakeLibraryRepository() {
+            override fun isAlbumSaved(id: String) = flow { if (calls++ == 0) throw IllegalStateException("db"); emit(true) }
+        }
+        val e = Env(backgroundScope, library = flaky)
+        assertFalse((e.vm.state.value as AlbumUiState.Content).saved)
+        advanceTimeBy(1_100); runCurrent()
+        assertTrue((e.vm.state.value as AlbumUiState.Content).saved)
+    }
+
     @Test fun backToBackTogglesAlternate() = runTest(dispatcher) {
         val writes = mutableListOf<Boolean>(); val base = FakeLibraryRepository()
         val e = Env(backgroundScope, library = object : LibraryRepository by base { override suspend fun setAlbumSaved(album: AlbumRef, saved: Boolean) { writes += saved; base.setAlbumSaved(album, saved) } })

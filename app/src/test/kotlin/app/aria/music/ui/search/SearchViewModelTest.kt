@@ -157,6 +157,27 @@ class SearchViewModelTest {
         assertEquals(SearchMode.Results(results), e.vm.state.value.mode); assertEquals(emptySet(), e.vm.state.value.liked)
     }
 
+    @Test fun aFailingHistoryReadShowsNoHistoryThenRecovers() = runTest(dispatcher) {
+        var calls = 0
+        val flaky = object : SearchHistoryRepository by FakeSearchHistoryRepository() {
+            override fun recent(limit: Int) = flow { if (calls++ == 0) throw IllegalStateException("db"); emit(listOf("old")) }
+        }
+        val e = Env(backgroundScope, historyRepo = flaky); advanceUntilIdle()
+        assertEquals(SearchUiState("", SearchMode.Idle(listOf("old"))), e.vm.state.value)
+        assertEquals(2, calls)
+    }
+
+    @Test fun aHistoryErrorShowsAnEmptyListBeforeTheRetry() = runTest(dispatcher) {
+        val flaky = object : SearchHistoryRepository by FakeSearchHistoryRepository() {
+            var calls = 0
+            override fun recent(limit: Int) = flow<List<String>> { if (calls++ == 0) throw IllegalStateException("db"); emit(listOf("old")) }
+        }
+        val e = Env(backgroundScope, historyRepo = flaky); runCurrent()
+        assertEquals(SearchUiState("", SearchMode.Idle(emptyList())), e.vm.state.value)
+        advanceTimeBy(1_100); runCurrent()
+        assertEquals(SearchUiState("", SearchMode.Idle(listOf("old"))), e.vm.state.value)
+    }
+
     @Test fun likedLookupDoesNotSearchAgain() = runTest(dispatcher) {
         val e = Env(backgroundScope); e.search.searchResult = Result.success(results); e.vm.submit("q"); advanceUntilIdle()
         e.vm.toggleLike(results.songs[0], true); advanceUntilIdle()

@@ -13,6 +13,7 @@ import app.aria.domain.TrackId
 import app.aria.music.player.PlayerController
 import app.aria.music.player.PlayerMessage
 import app.aria.music.ui.common.likedAmong
+import app.aria.music.ui.common.recovering
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -77,7 +78,7 @@ class SearchViewModel @Inject constructor(
 
     /** The search itself runs once per submit: the liked lookup hangs off this flow instead of re-collecting [searched]. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val state: StateFlow<SearchUiState> = combine(query, suggestions, history.recent(HISTORY_LIMIT), searched) { q, sugg, recent, searchMode ->
+    val state: StateFlow<SearchUiState> = combine(query, suggestions, history.recent(HISTORY_LIMIT).recovering(emptyList()), searched) { q, sugg, recent, searchMode ->
         SearchUiState(
             q,
             when {
