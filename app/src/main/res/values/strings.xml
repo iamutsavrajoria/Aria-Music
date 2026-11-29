@@ -125,7 +125,6 @@
     <string name="settings_version">Version %1$s</string>
     <string name="settings_about_non_affiliation">%1$s is an independent project. It is not affiliated with, endorsed by, or sponsored by Google, YouTube or YouTube Music.</string>
     <string name="settings_about_no_analytics">No analytics. Nothing is sent to the Aria project.</string>
-    <string name="coming_soon">Coming soon</string>
     <string name="home_quick_picks">Quick picks</string>
     <string name="home_recently_played">Recently played</string>
     <string name="home_quick_picks_hint">Play something and your quick picks appear here</string>

@@ -8,8 +8,8 @@ Date: 2026-11-11. Author: implementer of Task 0 of `2026-11-08-aria-ui-shell`.
 - Maven registries (`dl.google.com/android/maven2`, `repo1.maven.org`) answer 403 through the sandbox proxy, so `maven-metadata.xml` was not reachable.
 - Coil and kotlinx.serialization versions were chosen from the newest stable git tags (`git ls-remote --tags`); AndroidX versions are the plan candidates (androidx tags are not exposed per artifact).
 - Every version was then **resolved by CI**: a wrong coordinate fails with "Could not resolve". CI run 42963032834 resolved all of them (the only errors were Kotlin compile errors, see Plan changes).
-- Coil signatures below were read from the `coil-kt/coil` source at tag `3.6.3` (shallow clone). Navigation, DataStore, Hilt-navigation, lifecycle-compose and Material3 `PullToRefreshBox` were **not read; the CI compile of `Canary.kt` is the arbiter** (it compiled in run 42964145048, see below).
-- `Canary.kt` (throwaway, deleted in Task 12 Step 4) exercises every new API in the shape Tasks 11-22 use it.
+- Coil signatures below were read from the `coil-kt/coil` source at tag `3.6.3` (shallow clone). Navigation, DataStore, Hilt-navigation, lifecycle-compose and Material3 `PullToRefreshBox` were **not read; the CI compile of a throwaway probe file is the arbiter** (it compiled in run 42964145048, see below).
+- A throwaway compile probe (deleted in Task 12 Step 4) exercised every new API in the shape Tasks 11-22 use it.
 
 ## Coordinates
 
@@ -79,7 +79,7 @@ fun AsyncImage(model: Any?, contentDescription: String?, imageLoader: ImageLoade
 
 ## Compile canary results
 
-- CI run 42963032834 (commit 669a9a1): every coordinate resolved. The only compile errors were in `Canary.kt` and all concerned `androidx.datastore`, because the dependency was on `:data` only.
+- CI run 42963032834 (commit 669a9a1): every coordinate resolved. The only compile errors were in the probe file and all concerned `androidx.datastore`, because the dependency was on `:data` only.
 - CI run 42964145048 (commit 4d375c8): see the report for the final result. Calls verified to compile in `:app` main: `@Serializable` route objects and data classes; `NavHost(nav, startDestination = ...) { composable<T> { } }`; `rememberNavController()`; `navigate(route) { popUpTo(findStartDestination().id) { saveState = true }; launchSingleTop; restoreState }`; `currentBackStackEntryAsState()`; `destination.hierarchy`; `backStackEntry.toRoute<T>()`; `AsyncImage(model, contentDescription, imageLoader = loader, modifier, contentScale)`; `ImageLoader.Builder(context).components { add(Interceptor); add(OkHttpNetworkFetcherFactory()) }.diskCache { DiskCache.Builder().directory(path).maxSizeBytes(n).build() }.memoryCache { MemoryCache.Builder().maxSizePercent(context, 0.15).build() }`; `PullToRefreshBox(isRefreshing, onRefresh) { }` (with `@OptIn(ExperimentalMaterial3Api::class)`, Material3 1.5.0-alpha27); `PreferenceDataStoreFactory.create(corruptionHandler, scope, produceFile)`, `store.data.map { it[key] }`, `store.edit { it[key] = v }`; `@HiltViewModel` with `hiltViewModel()`; `collectAsStateWithLifecycle()`; `Modifier.semantics { contentDescription = "x" }` and `Modifier.testTag`.
 
 ## Plan changes needed

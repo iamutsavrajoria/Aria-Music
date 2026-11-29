@@ -1,1 +1,1 @@
-# Legacy files exempt from check-ui-strings.sh. Entries may only be removed. The last one (PlayerScreen.kt) was removed in Task 16.
+# Legacy files exempt from check-ui-strings.sh. Entries may only be removed. The list is now empty.

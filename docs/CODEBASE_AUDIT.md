@@ -60,11 +60,11 @@ Its intended purpose is to combine:
 | Media3 service | Implemented | `AriaPlaybackService`, `Media3PlayerOutput`, `EngineForwardingPlayer` |
 | Queue | Implemented | Add, play next, remove, move, shuffle, repeat, 500-item cap, persistence |
 | Endless radio | Implemented | Default ON; batch 25, cap 500, trigger below 5 remaining |
-| Sleep timer, skip silence, loudness | Implemented | Settings are in memory only (no persistence yet) |
+| Sleep timer, skip silence, loudness | Implemented | Defaults are stored in the Settings DataStore and applied to the engine at app start |
 | Play history and resume | Implemented | History at 30 s, position saved every 15 s |
-| Player screen | Done | Legacy `PlayerScreen.kt` removed in Task 16; the UI shell (search, mini player, Now Playing, queue) replaces it |
-| Home, Library, Album/Artist/Playlist pages | Not implemented | Sub-project 3 |
-| Navigation, mini player, queue screen, settings screen, onboarding | Not implemented | Sub-project 3 |
+| Player screen | Done | The original single-screen player was removed; the UI shell replaces it |
+| Home, Library, Album/Artist/Playlist pages | Implemented | Sub-project 3 (UI shell); CI-verified, not yet run on a device |
+| Navigation, mini player, queue screen, settings screen, onboarding, Now Playing (two skins) | Implemented | Sub-project 3 (UI shell); device checklist "UI shell" section is open |
 | Spotify provider and matching | Not implemented | Sub-projects 5 |
 | Lyrics providers and UI | Not implemented | `LyricsProvider` interface only |
 | Equalizer, DSP, crossfade | Not implemented | Sub-project 6 |

@@ -1,13 +1,13 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Release gates
 
-Unchecked boxes are open. Source: the foundation and playback-core design specs and plans; status as of 2026-11-07 (playback core).
+Unchecked boxes are open. Source: the foundation and playback-core design specs and plans; status as of 2026-11-29 (UI shell).
 
 ## Before the first public build (alphas included)
 - [ ] Final app name chosen; trademark and store-name check done (GitHub, F-Droid, Play, trademark search). "Aria" is crowded; the name is a placeholder.
 - [ ] Final package ID chosen, tied to a domain or account the maintainer controls; `aria.properties` updated. `app.aria.music` is a placeholder.
 - [ ] Repo on an account with 2FA; Codeberg mirror configured; APK signing key backed up offline. (The repo is public at https://github.com/iamutsavrajoria/Aria-Music.)
-- [ ] Non-affiliation notice present in README and the About screen. README has it; there is no About screen yet.
+- [x] Non-affiliation notice present in README and the About screen (Settings, About section).
 - [ ] Any APK (even a debug build) shared outside the maintainer is a public build: make the repo private first or clear every gate above. Debug-APK artifacts on this public repo are downloadable by anyone signed in to GitHub.
 - [ ] Kill switch operable before any public build that contains the unofficial YouTube paths (playback-core spec section 7 item 2). Today it is not: `killSwitches.youtube` exists only in the registry schema and verifier in `:core`; the app fetches no registry and reads no switch (see [providers/youtube-music.md](providers/youtube-music.md)). Closes when the app fetches the signed registry and playback, search and browse honor `killSwitches.youtube`, with a test.
 - [ ] Cipher config: generate production Ed25519 key(s), host the signed config at an Aria-controlled URL, embed the public key(s), then enable `CipherConfigUpdater` (disabled in the alpha; extractor hot-fixes between app releases need this). InnerTubeX v0.5.2 ignores injected cipher configs; signed config is staged until a later release.
@@ -32,4 +32,5 @@ Unchecked boxes are open. Source: the foundation and playback-core design specs 
 - [ ] IzzyOnDroid and F-Droid metadata and review requirements met.
 - [ ] Spotify registry signing key stored only in CI secrets, separate from the APK key; two public keys embedded.
 - [ ] Discord presence: auth flow read and classified, or feature left out (spec 7.2).
+- [ ] TalkBack and font-scale pass on a device (manual checklist, UI shell section).
 - [ ] PoToken generation exists (implemented in sub-project 2); closes after the maintainer confirms real playback on a device with a debug build ([manual-device-checklist.md](manual-device-checklist.md)).
