@@ -4,8 +4,8 @@
 
 **Project:** Aria  
 **Repository:** https://github.com/iamutsavrajoria/Aria-Music  
-**Branch inspected:** `main` (97 commits)  
-**Inspection date:** 10 November 2026  
+**Branch inspected:** `main` (69 commits)  
+**Inspection date:** 29 November 2026  
 **Package ID:** `app.aria.music` (placeholder)  
 **Licence:** GPL-3.0-only  
 **Document type:** Codebase-specific technical reference  
@@ -49,10 +49,10 @@ Its intended purpose is to combine:
 |---|---|---|
 | Android project foundation | Implemented | Gradle, Hilt, CI |
 | Multi-module architecture | Implemented | Seven included modules, graph rules enforced |
-| Domain layer | Implemented (playback scope) | Track IDs, playback contracts, queue store; no library/browse contracts yet |
-| Room database | Implemented, schema v1 | 25 tables, 3 views; queue tables added; v2 planned for the Home cache |
+| Domain layer | Implemented | Track IDs, playback, queue, browse, home, library, playlist, search and settings contracts |
+| Room database | Implemented, schema v2 | 26 tables, 3 views; queue tables added; v2 adds `home_shelf_cache` (`MIGRATION_1_2`) |
 | Track-match storage | Implemented | Matching logic does not exist |
-| YouTube Music search | Implemented | `YouTubeSearchSource` |
+| YouTube Music search | Implemented | `YouTubeSearchRepository` (implements `SearchRepository`) |
 | YouTube stream resolution | Implemented | InnerTubeX extraction, client fallback, one refresh on 403/410, shared in-flight resolves |
 | PoToken generation | Implemented, **unverified on a real device** | Confined WebView (ADR-0002); release gate open |
 | Cipher config updates | Built, **staged and unused** | InnerTubeX v0.5.2 only reads configs from third-party hosts; extractor runs in disabled mode |
@@ -103,7 +103,7 @@ Aria-Music/
 ├── data/                     Room database
 │   └── AriaDatabase, Converters, PlayEventDao(+RepositoryImpl),
 │       QueueDao, QueueStoreImpl, TrackMatchDao, entities/ (37 files)
-│       schemas/ (v1 JSON), expected-schema.txt
+│       schemas/ (v1 and v2 JSON), expected-schema.txt
 ├── designsystem/             GlassSurface, GlassEffect, GlassMode, Tokens, backdrop/
 ├── domain/                   Playback.kt, QueueStore.kt, Sources.kt, TrackId.kt
 ├── innertube/                YouTube Music client and adapters
@@ -146,14 +146,14 @@ Pure Kotlin. Files: `Sources.kt`, `TrackId.kt`, `Playback.kt`, `QueueStore.kt`.
 
 - `Track(id: TrackId, title, artists: List<String>, durationMs: Long?, thumbnailUrl: String?)`.
 - `TrackSource`: YouTube (bare 11-char video ID), Local (`local:`), Podcast (`pod:`). Spotify is not a `TrackSource`: Spotify tracks are never library songs (foundation spec).
-- Contracts: `SearchSource`, `StreamSource` (with `markRejected`), `RadioSource`, `NetworkMonitor`, `PlayEventRepository`, `LyricsProvider`, `PlaybackEngine`, `PlayerListener`, `QueueStore`.
+- Contracts: `StreamSource` (with `markRejected`), `RadioSource`, `NetworkMonitor`, `PlayEventRepository`, `LyricsProvider`, `PlaybackEngine`, `PlayerListener`, `QueueStore`.
 - Models: `PlaybackState`, `PlaybackStatus`, `QueueItem`, `RepeatMode`, `SleepTimer`, `PlaybackEvent`, `PlayerError`, `ResolvedStream` (with optional `loudnessDb`).
 
 **Rule:** no provider response models and no Android classes here. Browse, library and settings contracts (`HomeRepository`, `SearchRepository`, `LibraryRepository`, `PlaylistRepository`, `SettingsRepository`) were added by the UI shell.
 
 ## 3.3 `:data`
 
-Database `aria.db`, **schema version 1**, **25 tables** (21 ported from Echo, `podcast` from Meld, plus Aria's `track_match`, `queue_item`, `queue_state`) and **3 views**.
+Database `aria.db`, **schema version 2**, **26 tables** (21 ported from Echo, `podcast` from Meld, plus Aria's `track_match`, `queue_item`, `queue_state`, `home_shelf_cache`) and **3 views**.
 
 | File | Responsibility |
 |---|---|
@@ -166,7 +166,7 @@ Tests: migration harness, schema content, play events, queue store, track match.
 
 **Library semantics (ADR-0003):** Library Songs are songs with `inLibrary != null`; likes and library are local only; `libraryAddToken` and `libraryRemoveToken` stay unused.
 
-**What is missing:** DAOs and repositories for songs, albums, artists, playlists, likes, search history, home cache, and settings. The tables exist; nothing reads or writes them yet. The Room schema JSON must be regenerated from CI whenever the schema changes (see 5.2).
+**Repositories (UI shell):** `LibraryRepositoryImpl`, `PlaylistRepositoryImpl`, `SearchHistoryRepositoryImpl`, `HomeLocalSourceImpl`, `HomeShelfCacheImpl` and `DataStoreSettingsRepository` read and write the library, playlist, search-history, Home-cache and settings data. `MIGRATION_1_2` (in `AriaMigrations.kt`) creates `home_shelf_cache` and is covered by `MigrationV2Test`. Tables for features that are not built yet (podcasts, lyrics and others) are still unused. The Room schema JSON must be regenerated from CI whenever the schema changes (see 5.2).
 
 ## 3.4 `:core`
 
@@ -185,7 +185,7 @@ Built on InnerTubeX `v0.5.2` (`com.github.MetrolistGroup.innertubex:innertubex`)
 | Package | Contents |
 |---|---|
 | root | `InnerTube.kt`, `YouTube.kt` (search, album, artist, playlist, home, explore, library, ...), `YouTubeConstants.kt` |
-| `adapter/` | `YouTubeSearchSource`, `YouTubeStreamSource`, `YouTubeRadioSource`, `Mapping` |
+| `adapter/` | `YouTubeSearchRepository`, `YouTubeBrowseSource`, `YouTubeStreamSource`, `YouTubeRadioSource`, `Mapping` |
 | `extraction/` | `AudioExtractor`, `InnerTubeXAudioExtractor`, `ExtractorSession`, `FailedClientMemory`, `ExtractedAudio`, `PoTokenSource` |
 | `potoken/` | `PoTokenGenerator`, `PoTokenWebView`, `WebViewPoTokenSource`, `NavigationPolicy`, `PoTokenValidator`, `JavaScriptUtil`, result and exception types; asset `po_token.html` |
 | `cipher/` | `AriaPlayerConfigRepository`, `CipherConfigStore`, `FileCipherConfigStore`, `CipherConfigUpdater` (staged, unused) |
@@ -394,7 +394,7 @@ Clear the release gates; store submissions.
 | Foundation | Done | Maintain; dependency verification metadata |
 | Module structure | Done | Maintain boundaries |
 | Domain models | Done, incl. browse, library, settings contracts | Maintain |
-| Room database | v2 (Home cache table), repositories in `:data` | Schema freeze before first beta |
+| Room database | v2 in place (Home cache table, `MIGRATION_1_2`), repositories in `:data` | Schema freeze before first beta |
 | Design system | Glass foundation | Reusable UI, theme, shared states |
 | YouTube search | Done | Maintain |
 | YouTube playback | Implemented, unverified on device | Manual device checklist |

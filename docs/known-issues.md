@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 # Known issues and deferred polish
 
-Items found while building the UI shell that were judged polish or follow-up work, not blockers for the shell. None of them is a security or privacy issue. Each is listed with where it shows. Status as of 2026-11-29. The list comes from the review notes of each task; individual items were not all re-checked against the final code, so confirm before working on one.
+Items found while building the UI shell that were judged polish or follow-up work, not blockers for the shell. None of them blocks the shell; the one security item, the Media3 artwork redirect gap, is a release gate (see [release-gates.md](release-gates.md)). Each is listed with where it shows. Status as of 2026-11-29. The list comes from the review notes of each task; individual items were not all re-checked against the final code, so confirm before working on one.
 
 ## Behaviour limits
 
@@ -12,7 +12,8 @@ Items found while building the UI shell that were judged polish or follow-up wor
 - **Scroll position after process death is not restored** on the detail pages.
 - **Home `fresh` flag is never invalidated within a session**, and a manual refresh with no cached copy says "Showing saved content".
 - **Shelf Retry refetches the whole Home feed**, not only the failed shelf.
-- **Media3 notification artwork redirects** are not gated (tracked as a release gate).
+- **Media3 notification artwork redirects** are not gated (tracked as a release gate: a redirect from an allowed host to another host is followed by Media3 itself).
+- **No launcher icon and no app theme yet.** The manifest declares neither `android:icon` nor `android:theme` (also an open item in release-gates.md), so the app shows the system default icon and a default window theme.
 
 ## Accessibility polish
 

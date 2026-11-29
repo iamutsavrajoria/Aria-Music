@@ -126,17 +126,17 @@ Music metadata, audio resolution and playback stay separate.
 
 ## 4.1 UI layer (`:app`, sub-project 3)
 
-Screens: onboarding, Home, Search and results, Now Playing (Material and Apple-style skins), Queue, Library (songs, albums, artists, playlists), Album, Artist and Playlist pages, Settings. Later: Lyrics, Downloads, Statistics.
+Screens: onboarding, Home, Search and results, Now Playing (Material and Rounded skins), Queue, Library (songs, albums, artists, playlists), Album, Artist and Playlist pages, Settings. Later: Lyrics, Downloads, Statistics.
 
 Rules: screens request data through domain interfaces only; playback goes through one `PlayerController`; every screen has loading, empty, error and offline states; all text lives in `strings.xml`; images load only through one allowlisted pipeline.
 
 ## 4.2 Domain layer (`:domain`)
 
-Music models, playback contracts, queue store, source contracts. Library, browse and settings contracts arrive in sub-project 3. No provider response models, no Android UI classes.
+Music models, playback contracts, queue store, source contracts. Library, browse, home, search, playlist and settings contracts were added in sub-project 3. No provider response models, no Android UI classes.
 
 ## 4.3 Data layer (`:data`, `:core`)
 
-Room (`aria.db`, schema v1, 25 tables), play events, queue persistence, track-match storage, signed-registry verification. Planned: library and playlist repositories, Home cache, DataStore settings. Never destructive migration.
+Room (`aria.db`, schema v2, 26 tables: v2 adds the Home shelf cache via `MIGRATION_1_2`), play events, queue persistence, track-match storage, library, playlist, search-history and Home-cache repositories, DataStore settings, signed-registry verification. Never destructive migration.
 
 ## 4.4 Provider layer
 
@@ -272,7 +272,7 @@ Navigation: Home, Search, Library, with a persistent mini player that expands to
 
 **Home:** Quick picks (local history), YouTube Music shelves, Recently played. Pull to refresh; cached copy offline; each shelf fails independently.
 
-**Now Playing:** artwork, title and artist, like, transport, seek, repeat, shuffle, sleep timer, queue, lyrics slot (empty until sub-project 4), two skins (Material and Apple-style) on one shared state.
+**Now Playing:** artwork, title and artist, like, transport, seek, repeat, shuffle, sleep timer, queue, lyrics slot (empty until sub-project 4), two skins (Material and Rounded) on one shared state.
 
 Design principles: consistent spacing and typography; restrained animation; responsive layouts; loading, empty, error and offline states everywhere; light and dark; dynamic colour where appropriate; accessible controls (content descriptions, 48dp targets, font scaling); glass only through `GlassSurface` with its API 26–30 fallback; all text in `strings.xml`.
 
@@ -300,7 +300,7 @@ Aria's actual roadmap is the seven sub-projects of the foundation spec, each wit
 
 ### Cut-or-slip rule
 
-An extra in sub-project 6 that misses its definition of done by the declared date moves to 1.x. Proposed cut order: USB audio and DSP, Canvas, Echo Brain and Music DNA, song recognition. Backup and restore is **not** cuttable. In sub-project 3 the cut order is: Apple skin, Home shelf variety, playlist reordering, onboarding polish; security and accessibility items are never cut.
+An extra in sub-project 6 that misses its definition of done by the declared date moves to 1.x. Proposed cut order: USB audio and DSP, Canvas, Echo Brain and Music DNA, song recognition. Backup and restore is **not** cuttable. In sub-project 3 the cut order is: Rounded skin, Home shelf variety, playlist reordering, onboarding polish; security and accessibility items are never cut.
 
 ### Estimate
 
