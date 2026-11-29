@@ -67,10 +67,10 @@ class PlayerController @Inject constructor(
         startService(); engine.addToEnd(tracks)
     }
 
-    /** Best effort: a refused start (background-start limits) must never block the queue command; the engine retries via its own guarded start. */
     /** Lets other screens show a non-blocking message through the same snackbar path as player events. */
     fun notify(message: PlayerMessage) { channel.trySend(message) }
 
+    /** Best effort: a refused start (background-start limits) must never block the queue command; the engine retries via its own guarded start. */
     private fun startService() { runCatching { launcher.start() } }
 
     fun skipTo(index: Int) = engine.skipTo(index)

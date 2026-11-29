@@ -12,10 +12,8 @@ import app.aria.domain.PlayEventRepository
 import app.aria.domain.PlaybackEngine
 import app.aria.domain.QueueStore
 import app.aria.domain.RadioSource
-import app.aria.domain.SearchSource
 import app.aria.domain.StreamSource
 import app.aria.innertube.adapter.YouTubeRadioSource
-import app.aria.innertube.adapter.YouTubeSearchSource
 import app.aria.innertube.adapter.YouTubeStreamSource
 import app.aria.innertube.extraction.ExtractorSession
 import app.aria.innertube.extraction.PoTokenSource
@@ -38,7 +36,6 @@ object AppModule {
         Room.databaseBuilder(c, AriaDatabase::class.java, "aria.db").addMigrations(AriaMigrations.MIGRATION_1_2).build() // never fall back to a destructive migration
 
     @Provides @Singleton fun playEvents(db: AriaDatabase): PlayEventRepository = PlayEventRepositoryImpl(db.playEventDao())
-    @Provides @Singleton fun search(): SearchSource = YouTubeSearchSource()
     @Provides @Singleton fun network(@ApplicationContext c: Context): NetworkMonitor = ConnectivityNetworkMonitor(c)
     @Provides @Singleton fun queueStore(db: AriaDatabase): QueueStore = QueueStoreImpl(db.queueDao())
 

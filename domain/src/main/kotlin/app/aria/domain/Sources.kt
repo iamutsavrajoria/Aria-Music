@@ -21,10 +21,6 @@ data class ResolvedStream(
 
 class StreamUnavailableException(message: String) : Exception(message)
 
-interface SearchSource {
-    suspend fun searchTracks(query: String): Result<List<Track>>
-}
-
 interface StreamSource {
     suspend fun resolve(id: TrackId): Result<ResolvedStream>
 
