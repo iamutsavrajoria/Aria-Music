@@ -29,7 +29,7 @@ Its intended purpose is to combine:
 - Local library management.
 - A modern Android interface.
 
-**What exists today:** a tested playback engine, a Media3 service, YouTube Music search, stream extraction with a confined PoToken generator, queue persistence, and a minimal player screen. **It is not yet a usable music player** because the library, home, search and detail screens belong to sub-project 3, which is designed and planned but not built.
+**What exists today:** a tested playback engine, a Media3 service, YouTube Music search, stream extraction with a confined PoToken generator, queue persistence, and the UI shell (sub-project 3): navigation, Home, Search, Library, Album/Artist/Playlist pages, Now Playing in two looks, Queue, Settings and onboarding. It is a usable player, CI-verified but **not yet run on a device** (see `docs/manual-device-checklist.md`, "UI shell" section).
 
 ### Sub-project roadmap (foundation spec, section 9)
 
@@ -37,7 +37,7 @@ Its intended purpose is to combine:
 |---|---|---|
 | 1 | Foundation | Done |
 | 2 | Playback core | Done, CI-green at `ab2eaab` (final-review fixes applied; real-device playback not yet confirmed) |
-| 3 | UI shell | Spec approved and stress-tested; plan **draft in progress** (see 1.3) |
+| 3 | UI shell | Done and CI-verified; device checklist open (see 1.3) |
 | 4 | Lyrics | Not started |
 | 5 | Spotify | Not started |
 | 6 | Extras (Listen Together, equalizer/crossfade, Android Auto, widget, Last.fm, Cast, backup/restore, ...) | Not started |
@@ -81,9 +81,9 @@ Its intended purpose is to combine:
 - Playback is covered by JVM engine tests and by an emulator service test (API 26 and 34) that plays a local silent WAV. **Real YouTube playback has not been confirmed on a device.** Use `docs/manual-device-checklist.md`.
 - The InnerTube browse parsers (home, album, artist, playlist) were ported from Meld but have **not** been verified against live responses in this repository.
 
-## 1.3 Work in progress that is not committed
+## 1.3 What remains open after the UI shell
 
-`.internal/plans/2026-11-08-aria-ui-shell.md` exists in the working tree (about 4,770 lines, Tasks 0–16 present) and is **untracked, unreviewed and incomplete**: it has no spec-coverage table or risks section yet, and has not been stress-tested. Treat it as a draft.
+The manual "UI shell" device checklist (TalkBack, font scale, insets policy, glass-panel screenshots, large library), the live-response parser check (`scripts/capture-innertube-fixtures`), and the PoToken real-device gate. Polish-only deferred items are in `docs/known-issues.md`. The execution plan and reviews live in `.internal/plans/2026-11-08-aria-ui-shell.md` and `.internal/sdd/2026-11-08-aria-ui-shell/`.
 
 ---
 
@@ -149,7 +149,7 @@ Pure Kotlin. Files: `Sources.kt`, `TrackId.kt`, `Playback.kt`, `QueueStore.kt`.
 - Contracts: `SearchSource`, `StreamSource` (with `markRejected`), `RadioSource`, `NetworkMonitor`, `PlayEventRepository`, `LyricsProvider`, `PlaybackEngine`, `PlayerListener`, `QueueStore`.
 - Models: `PlaybackState`, `PlaybackStatus`, `QueueItem`, `RepeatMode`, `SleepTimer`, `PlaybackEvent`, `PlayerError`, `ResolvedStream` (with optional `loudnessDb`).
 
-**Rule:** no provider response models and no Android classes here. **Missing (planned for sub-project 3):** browse contracts (home, album, artist, playlist), library contracts, `SettingsRepository`.
+**Rule:** no provider response models and no Android classes here. Browse, library and settings contracts (`HomeRepository`, `SearchRepository`, `LibraryRepository`, `PlaylistRepository`, `SettingsRepository`) were added by the UI shell.
 
 ## 3.3 `:data`
 
@@ -296,7 +296,7 @@ Static checks: `scripts/check-provenance.py`, `check-backup-rules.sh`, `check-no
 | `docs/decisions/` | ADR-0001 fresh shell; ADR-0002 playback trust boundaries; ADR-0003 local-only library |
 | `docs/spikes/` | InnerTubeX spike; playback API spike |
 | `.internal/specs/` | Foundation, playback core, UI shell designs |
-| `.internal/plans/` | Foundation, playback core plans; UI shell plan (draft) |
+| `.internal/plans/` | Foundation, playback core plans; UI shell plan (executed) |
 
 ---
 
@@ -344,10 +344,9 @@ Open housekeeping: Dependabot PRs #1 and #3.
 
 # 10. Recommended Next Development Order
 
-## Priority 1 — Finish the UI shell plan and build it
+## Priority 1 — Device pass of the UI shell
 
-1. Finish and stress-test `.internal/plans/2026-11-08-aria-ui-shell.md` (add Tasks 17+, the spec-coverage table and risks).
-2. Execute slice by slice: data layer and `PlayerController`; shell, mini player, Now Playing, Queue, Search; Home, Library and detail pages; Settings and onboarding; Apple-style skin. Cut order if time runs short: Apple skin, Home shelf variety, playlist reordering, onboarding polish.
+Run the "UI shell" section of `docs/manual-device-checklist.md`, decide the app-wide inset policy, and work through `docs/known-issues.md` as needed.
 
 ## Priority 2 — Prove real playback (maintainer action)
 
@@ -394,14 +393,14 @@ Clear the release gates; store submissions.
 |---|---|---|
 | Foundation | Done | Maintain; dependency verification metadata |
 | Module structure | Done | Maintain boundaries |
-| Domain models | Playback scope done | Add browse, library, settings contracts (UI shell Task 1) |
-| Room database | v1, 25 tables | v2 Home cache plus repositories (UI shell Tasks 3–4) |
+| Domain models | Done, incl. browse, library, settings contracts | Maintain |
+| Room database | v2 (Home cache table), repositories in `:data` | Schema freeze before first beta |
 | Design system | Glass foundation | Reusable UI, theme, shared states |
 | YouTube search | Done | Maintain |
 | YouTube playback | Implemented, unverified on device | Manual device checklist |
-| Playback engine | Done | Persist settings; configurable history threshold |
-| Queue | Done | Queue screen |
-| UI | One temporary screen | UI shell |
+| Playback engine | Done; settings persisted in DataStore | Device check |
+| Queue | Done, with Queue screen | Device check |
+| UI | UI shell done, CI-verified | Device checklist; polish in `docs/known-issues.md` |
 | Spotify | Not started | Sub-project 5 |
 | Track matching | Storage only | Sub-project 5 |
 | Lyrics | Interface only | Sub-project 4 |

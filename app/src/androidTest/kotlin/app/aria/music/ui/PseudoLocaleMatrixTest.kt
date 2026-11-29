@@ -134,7 +134,7 @@ class PseudoLocaleMatrixTest {
 
     @Test fun settings() {
         render { SettingsContent(SettingsUiState.Content(AppSettings()), "0.1.0", "Aria", SettingsActions({}, {}, {}, {}, {}, {}, {})) }
-        exists(TAG_SETTINGS_RADIO); displayed(TAG_SETTINGS_ABOUT)
+        exists(TAG_SETTINGS_RADIO); scrolledDisplayed(TAG_SETTINGS_ABOUT)
     }
 
     @Test fun onboarding() {

@@ -6,7 +6,7 @@
 **Platform:** Android (minSdk 26)  
 **Repository:** https://github.com/iamutsavrajoria/Aria-Music  
 **Document purpose:** Single reference for product direction, architecture, decisions, roadmap and testing.  
-**Status:** Sub-projects 1 and 2 done; sub-project 3 designed and being planned.  
+**Status:** Sub-projects 1 and 2 done; sub-project 3 (UI shell) implemented and CI-verified, device checklist ("UI shell" section of docs/manual-device-checklist.md) still open.  
 **Companion:** `docs/CODEBASE_AUDIT.md` describes what the code actually contains today. Where the two disagree, the source code wins, then the audit, then this document.
 
 ---
@@ -286,7 +286,7 @@ Aria's actual roadmap is the seven sub-projects of the foundation spec, each wit
 |---|---|---|---|
 | 1 | Foundation | Repo, modules, Room schema, design system, CI, licensing, security | **Done** |
 | 2 | Playback core | Engine, queue, service, extractor, PoToken, radio, sleep timer, resume | **Done** (device confirmation pending) |
-| 3 | UI shell | Navigation, Home, Search, Library, detail pages, Now Playing and Queue, Settings, onboarding, data layer | **Spec approved; plan in progress** |
+| 3 | UI shell | Navigation, Home, Search, Library, detail pages, Now Playing and Queue, Settings, onboarding, data layer | **Implemented; CI-verified; device pass open** |
 | 4 | Lyrics | Providers, synced and word-level lyrics, cache, UI | Not started |
 | 5 | Spotify | Auth, metadata, playlists, matching, manual overrides | Not started |
 | 6 | Extras | Equalizer and crossfade, Android Auto, widget, Last.fm, Cast (`gms`), Listen Together, backup and restore, others per the cut order | Not started |
@@ -387,8 +387,8 @@ Startup, search latency, resolve time, playback start, memory, battery, query ti
 
 # 21. Current Development Notes
 
-- Repository state: 97 commits on `main`; CI green at `ab2eaab` after the playback-core fix round.
-- Sub-project 3 spec approved and stress-tested (nine decisions); implementation plan is an unreviewed draft (about 4,770 lines, Tasks 0–16 so far) in the working tree.
+- Repository state: `main`, CI green on the UI shell final commit (see the Task 24 report in `.internal/sdd/2026-11-08-aria-ui-shell/`).
+- Sub-project 3 (UI shell) is implemented (Tasks 0–24) and CI-verified on API 26 and 34. Remaining: the "UI shell" device checklist, the app-wide inset policy decision, polish items in `docs/known-issues.md`, live parser verification, and the PoToken device gate. Next sub-project: 4 (Lyrics).
 - Not yet verified on a real device: PoToken generation and actual YouTube playback.
 - Open maintenance: Dependabot PRs #1 and #3; `gradle/verification-metadata.xml`.
 - The earlier reference documents (the 2 November audit and the first master document) predate the playback core; they should be treated as superseded by this pair.
@@ -420,7 +420,7 @@ Build around a stable core instead of reproducing every feature of every referen
 
 1. Foundation: done.
 2. Playback core: done; confirm on a real device.
-3. UI shell: usable player with local library.
+3. UI shell: usable player with local library. Done; device pass open.
 4. Lyrics.
 5. Spotify metadata and reliable Spotify-to-YouTube matching.
 6. Extras in the agreed cut order; backup and restore included.
