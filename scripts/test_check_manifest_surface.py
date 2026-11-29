@@ -111,3 +111,120 @@ def test_nav_deep_link_fails(tmp_path):
 def test_missing_manifest_fails(tmp_path):
     code, out = run(tmp_path)
     assert code == 1, out
+
+
+PERM_NS = 'xmlns:android="http://schemas.android.com/apk/res/android"'
+SERVICE = (
+    '<service android:name="app.aria.playback.AriaPlaybackService" android:exported="true" android:foregroundServiceType="mediaPlayback">'
+    '<intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter></service>'
+)
+
+
+def module(tmp, path, body, application=True):
+    m = tmp / path
+    m.parent.mkdir(parents=True, exist_ok=True)
+    inner = f"<application>{body}</application>" if application else body
+    m.write_text(f"<manifest {PERM_NS}>{inner}</manifest>")
+
+
+def base(tmp):
+    return make(tmp, kotlin="fun x() {}")
+
+
+def test_playback_service_allow_listed_passes(tmp_path):
+    base(tmp_path)
+    fg = '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" /><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />'
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", fg + "<application>" + SERVICE + "</application>", application=False)
+    code, out = run(tmp_path)
+    assert code == 0, out
+
+
+def test_other_module_exported_component_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", '<service android:name=".Evil" android:exported="true" />')
+    code, out = run(tmp_path)
+    assert code == 1 and "playback/src/main" in out and "Evil" in out, out
+
+
+def test_other_module_intent_filter_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "innertube/src/main/AndroidManifest.xml", '<receiver android:name=".R" android:exported="false"><intent-filter><action android:name="x.Y" /></intent-filter></receiver>')
+    code, out = run(tmp_path)
+    assert code == 1 and "intent-filter" in out, out
+
+
+def test_other_module_permission_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "innertube/src/main/AndroidManifest.xml", '<uses-permission android:name="android.permission.RECORD_AUDIO" />', application=False)
+    code, out = run(tmp_path)
+    assert code == 1 and "RECORD_AUDIO" in out, out
+
+
+def test_gms_manifest_exported_component_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "app/src/gms/AndroidManifest.xml", '<activity android:name=".CastOptions" android:exported="true" />')
+    code, out = run(tmp_path)
+    assert code == 1 and "app/src/gms" in out, out
+
+
+def test_gms_manifest_permission_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "app/src/gms/AndroidManifest.xml", '<uses-permission android:name="android.permission.CAMERA" />', application=False)
+    code, out = run(tmp_path)
+    assert code == 1 and "CAMERA" in out, out
+
+
+def test_playback_service_extra_action_fails(tmp_path):
+    base(tmp_path)
+    svc = SERVICE.replace("</intent-filter>", '<action android:name="android.intent.action.VIEW" /></intent-filter>')
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", svc)
+    code, out = run(tmp_path)
+    assert code == 1 and "AriaPlaybackService intent-filter" in out, out
+
+
+def test_playback_service_category_or_data_fails(tmp_path):
+    base(tmp_path)
+    svc = SERVICE.replace("</intent-filter>", '<category android:name="android.intent.category.DEFAULT" /><data android:scheme="https" /></intent-filter>')
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", svc)
+    code, out = run(tmp_path)
+    assert code == 1 and "AriaPlaybackService intent-filter" in out, out
+
+
+def test_playback_service_wrong_action_fails(tmp_path):
+    base(tmp_path)
+    svc = SERVICE.replace("androidx.media3.session.MediaSessionService", "android.media.browse.MediaBrowserService")
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", svc)
+    code, out = run(tmp_path)
+    assert code == 1, out
+
+
+def test_service_name_lookalike_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", SERVICE.replace("AriaPlaybackService", "OtherService"))
+    code, out = run(tmp_path)
+    assert code == 1 and "OtherService" in out, out
+
+
+def test_declared_permission_fails(tmp_path):
+    base(tmp_path)
+    module(tmp_path, "playback/src/main/AndroidManifest.xml", '<permission android:name="app.aria.X" />', application=False)
+    code, out = run(tmp_path)
+    assert code == 1 and "declaring a permission" in out, out
+
+
+def test_other_module_cleartext_fails(tmp_path):
+    base(tmp_path)
+    m = tmp_path / "innertube/src/main/AndroidManifest.xml"
+    m.parent.mkdir(parents=True)
+    m.write_text(f'<manifest {PERM_NS}><application android:usesCleartextTraffic="true" /></manifest>')
+    code, out = run(tmp_path)
+    assert code == 1 and "usesCleartextTraffic" in out, out
+
+
+def test_nav_deep_link_in_other_module_fails(tmp_path):
+    base(tmp_path)
+    k = tmp_path / "playback/src/main/kotlin/A.kt"
+    k.parent.mkdir(parents=True)
+    k.write_text("val x = navDeepLink<X>()")
+    code, out = run(tmp_path)
+    assert code == 1 and "navDeepLink" in out, out

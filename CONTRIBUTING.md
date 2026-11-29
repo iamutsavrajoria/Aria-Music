@@ -14,7 +14,7 @@ Aria is a walking skeleton: the module layout, build and checks exist; most feat
 7. **Dependency verification.** After any dependency bump (Dependabot PRs cannot do this themselves), run `./gradlew --write-verification-metadata sha256 help`, review the diff to `gradle/verification-metadata.xml`, and commit it. Do not add wildcard `<trusted-artifacts>` entries. The file is not generated yet; see `docs/release-gates.md`.
 8. **Room.** No destructive migration fallback (`scripts/check-no-destructive-migration.sh`); the exported schema is committed.
 9. **UI code.** User-visible text lives in string resources (`scripts/check-ui-strings.sh` fails on literals in `app/src/main`, and its baseline list must stay empty). Screens depend on `:domain` interfaces only: `scripts/check-screen-imports.sh` fails on `:data` or `:innertube` imports outside the `di` package. Every control has a content description or label and a 48dp target, and screens must not add `statusBarsPadding()` (see the open inset question in `docs/manual-device-checklist.md`).
-10. **Attack surface.** `scripts/check-manifest-surface.sh` fails on a new exported component, intent filter, permission, cleartext traffic, a changed `allowBackup`, or `navDeepLink` / `deepLinks` in app code.
+10. **Attack surface.** `scripts/check-manifest-surface.sh` scans the app, every module and the gms manifest and fails on an exported component, intent filter or permission outside the allow-list (MainActivity, and `AriaPlaybackService` with only the Media3 session action), cleartext traffic, a changed `allowBackup`, or `navDeepLink` / `deepLinks` in any module's code.
 
 ## Refreshing parser fixtures
 
