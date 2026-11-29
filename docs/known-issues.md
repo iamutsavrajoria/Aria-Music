@@ -36,3 +36,4 @@ Items found while building the UI shell that were judged polish or follow-up wor
 - Malformed Library rows are dropped without a log line.
 - Missing tests: Not now / at-limit queue states, androidTests for the add-to-playlist dialog and local playlist, retry on the local playlist Error state, Error and Offline states at 2x font, per-shelf Retry, ViewModel `CancellationException` rethrow tests.
 - Inset policy: undecided, see the "Edge-to-edge and insets" item in [manual-device-checklist.md](manual-device-checklist.md).
+- Debug builds plant a Timber DebugTree, and the InnerTube log forwarder (ExtractorSession) and one podcast-id log line (YouTube.kt) can put URLs or ids in logcat. Release builds plant no tree, so nothing leaks from a release; consider keeping the forwarder at WARN or redacting query strings.
