@@ -19,7 +19,8 @@ data class ResolvedStream(
     val loudnessDb: Double? = null,
 )
 
-class StreamUnavailableException(message: String) : Exception(message)
+/** A permanent stream failure. [cause] carries the extractor's own exception for diagnostics; callers must not display it. */
+class StreamUnavailableException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 interface StreamSource {
     suspend fun resolve(id: TrackId): Result<ResolvedStream>

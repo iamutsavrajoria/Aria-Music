@@ -21,7 +21,7 @@ class PlaybackSmokeTest {
         val source = YouTubeStreamSource.create(ExtractorSession.createDefault(poTokens = null))
         val results = ids.associateWith { id -> source.resolve(TrackId.youtube(id)) }
         val failures = results.filterValues { it.isFailure }.keys
-        assertTrue("Could not resolve: $failures", failures.isEmpty())
+        assertTrue("Could not resolve: $failures\n${SmokeFailureReport.report(results)}", failures.isEmpty())
 
         val streams = results.values.map { it.getOrThrow() }
         val badUrls = streams.filter { !it.url.startsWith("https://") }

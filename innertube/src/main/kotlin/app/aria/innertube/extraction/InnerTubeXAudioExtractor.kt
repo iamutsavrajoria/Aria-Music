@@ -36,7 +36,7 @@ internal class InnerTubeXAudioExtractor(private val session: ExtractorSession) :
         } catch (e: StreamResolveException) {
             val cause = e.cause
             if (e.reason == StreamResolveException.Reason.NETWORK && cause != null) throw cause
-            throw StreamUnavailableException(e.message ?: "Stream unavailable")
+            throw StreamUnavailableException(e.message ?: "Stream unavailable", e)
         }
     }
 }
