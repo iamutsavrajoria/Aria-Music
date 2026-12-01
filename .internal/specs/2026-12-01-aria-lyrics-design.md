@@ -1,6 +1,6 @@
 # Aria Lyrics (sub-project 4) — Design
 
-Status: draft for review. Date: 2026-12-01. Builds on the foundation spec (section 7.1 provider policy, 7.2 privacy), the playback core and the UI shell (sub-project 3, complete).
+Status: approved after stress-test (see "Stress Test Results" at the end, which overrides earlier sections where they differ). Date: 2026-12-01. Builds on the foundation spec (section 7.1 provider policy, 7.2 privacy), the playback core and the UI shell (sub-project 3, complete).
 
 ## 1. Goal and scope
 
@@ -94,3 +94,28 @@ Word-by-word highlight → on-device translation → offset control → provider
 - Exact endpoints and request shapes per provider come from reading each provider's code and docs in the reference apps (Echo, Metrolist, Meld) during the plan; the sandbox cannot call them.
 - Decide YouLy+ and KuGou default state after vetting records are written.
 - Decide the cache cap numbers after measuring a typical lyric row size.
+
+## Stress Test Results: Aria lyrics design
+
+### Resolved Decisions (9 branches, all agreed)
+1. **Provider order and latency:** providers are queried sequentially (not in parallel, to limit what is sent where): cache, user lyrics, then enabled providers in order; 4 s per provider, 12 s total; the page shows "Searching…" with the provider being tried; a provider failing 3 times in a row is skipped for 10 minutes.
+2. **Wrong-version matches:** accept a provider result only if its duration is within ±3 s of the track's (when both known; otherwise mark "unverified match"); show the matched title/artist on the page; a "Wrong lyrics?" action rejects that provider for the track (remembered) and tries the next.
+3. **Copyright and cache lifetime:** keep the offline cache; Found entries expire after 90 days (refreshed on open); "Clear lyrics cache" button; lyrics never leave the phone except in provider requests (not in backups, logs, crash reports or repo fixtures; fixtures use short synthetic text only); new release gate "lyrics licensing review before public beta"; privacy text says lyrics come from third-party providers and Aria does not host or redistribute them. Not legal advice.
+4. **Room schema:** additive migration 2→3 that adds new tables (`lyrics_cache`, `lyrics_user`); old `lyrics` rows are copied where the format is recognisable; the old table is left in place and ignored; migration test runs from the exported v2 schema; the no-destructive-migration check stays on. (Replaces "widen the lyrics table" in section 4.)
+5. **YouTube provider:** app-level adapter (`:lyrics` never imports `:innertube`, guarded by a test); LINE or PLAIN only; trusted by video id so no duration check; tried first for YouTube tracks.
+6. **Word-sync cost:** cap 10,000 words per track (replaces the 3,000 × 200 limit); parse once off the main thread; binary-search index; only the current line recomposes at word level; position updates throttled to about 30 Hz for lyrics; a test resolves 1,000 positions over a 10,000-word track quickly.
+7. **User lyrics:** system file picker or paste, hard 512 KiB read cap (abort, not truncate), UTF-8 text or LRC only (no TTML for user files), BOM and control characters stripped; stored in `lyrics_user` so "Clear lyrics cache" does not delete them; "Remove my lyrics" per track; never sent to any provider, never logged.
+8. **Translation:** language packs download only after explicit confirmation (Wi-Fi by default, setting for mobile data); "Unavailable" when the pack is missing or offline; translations cached per track and language and cleared with the lyrics cache; the FOSS release is verified by a build check to contain no ML Kit classes.
+9. **Provider trust:** providers without verified fixtures or without a complete vetting record ship OFF by default. First build defaults: LRCLIB and YouTube Music ON; BetterLyrics, SimpMusic, YouLy+ and KuGou OFF until real fixtures exist and the parser is checked against them (replaces the Tier-1 "on by default" line in section 2); lyric text is rendered as plain text only (hostile-input test: markup, control characters, very long lines); provider failure counters are local only (a "Provider status" line in Settings), no telemetry.
+
+### Changes Made
+Sections 2, 4, 5, 6 and 7 are amended by the decisions above (provider defaults, additive tables, limits, sequential querying with timeouts, duration check, expiry, user-lyrics storage). Where the body and this section differ, this section wins.
+
+### Deferred / Parking Lot
+- Reflexion additions for the plan: (a) a lyrics fetch must be cancelled or ignored when the track changes mid-fetch (stale result guard, with a test); (b) LRCLIB's public API is documented but also unverified from the sandbox, so its parser test starts from a sample marked UNVERIFIED like the others; (c) concurrent opens of the same track share one in-flight fetch (single-flight).
+- Exact endpoints/response shapes per provider come from reading the reference code during planning; live verification and the lyrics licensing review are release gates.
+- Cache size caps and the exact retry window after NotFound (7 days) can be tuned after real measurements.
+
+### Confidence Assessment
+- Overall: Medium-high. Design and security posture are sound; the main uncertainty is that no provider has been exercised against a real server from this environment.
+- Areas of concern: third-party server stability; rights position of cached lyrics (needs a human decision before beta); ML Kit model-download UX in the GMS flavor.
