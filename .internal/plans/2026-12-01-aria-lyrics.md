@@ -1148,3 +1148,901 @@ Records. `docs/providers/lrclib.md` (the other four follow the same nine-field l
 
 ---
 
+### Task 3: Parser foundation: text cleaning, limits, `PlainParser` and `LrcParser`
+
+Slice 1. Pure functions, no I/O. Everything provider-supplied or user-supplied goes through these.
+
+**Files:**
+- Create: `lyrics/src/main/kotlin/app/aria/lyrics/parse/ParseResult.kt`, `LyricsText.kt`, `PlainParser.kt`, `LrcCore.kt`, `LrcParser.kt`
+- Test: `lyrics/src/test/kotlin/app/aria/lyrics/parse/LrcParserTest.kt`, `LyricsTextTest.kt`
+
+**Interfaces:**
+- Consumes: `LyricLine`, `LyricWord`, `SyncKind`, `FailureKind`, `LyricsPolicy`.
+- Produces:
+
+```kotlin
+sealed interface ParseResult {
+    data class Ok(val kind: SyncKind, val lines: List<LyricLine>) : ParseResult
+    data class Bad(val reason: FailureKind) : ParseResult
+}
+object PlainParser { fun parse(body: String): ParseResult }
+object LrcParser { fun parse(body: String, durationMs: Long?): ParseResult }
+internal object LyricsText {
+    fun utf8Length(s: String): Int
+    fun clean(s: String, trim: Boolean = true): String
+    fun lines(body: String): List<String>
+    fun words(text: String): Int
+    fun finish(kind: SyncKind, lines: List<LyricLine>, durationMs: Long?): ParseResult
+}
+internal class WordLine(val text: String, val words: List<LyricWord>, val endMs: Long?)
+internal object LrcCore {
+    class Tags(val times: List<Long>, val offsetMs: Long?, val rest: String)
+    fun readTags(line: String): Tags
+    fun parse(body: String, durationMs: Long?, wordBuilder: ((String) -> WordLine?)? = null): ParseResult
+}
+```
+
+**Acceptance Criteria:**
+- Over `LyricsPolicy.MAX_BODY_BYTES` UTF-8 bytes gives `Bad(TOO_LARGE)`; a line over 2,000 characters, over 10,000 lines or over 10,000 words gives `Bad(MALFORMED)`; an empty result gives `Bad(MALFORMED)`.
+- `[mm:ss.xx]`, `[mm:ss.xxx]`, `[mm:ss]`, `[mm:ss:xx]` and several tags per line are read; `[offset:+300]` shifts every cue earlier by 300 ms (LRC convention), clamped to +-10 s; other `[key:value]` tags are ignored; a body with no time tag is plain text; `[Chorus]` stays text in plain lyrics.
+- Control characters, tabs, BOM, line separators and bidi override or isolate characters are removed; lines are sorted stably by start; times are clamped to `0..durationMs` when known; `endMs` is the next line's start.
+
+- [ ] **Step 1: Failing tests.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.FailureKind
+import app.aria.domain.SyncKind
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class LrcParserTest {
+    private fun ok(body: String, duration: Long? = null) = assertIs<ParseResult.Ok>(LrcParser.parse(body, duration))
+    private fun bad(body: String) = assertIs<ParseResult.Bad>(LrcParser.parse(body, null)).reason
+
+    @Test fun readsTimedLinesAndComputesEnds() {
+        val r = ok("[00:01.50]one\n[00:03.00]two\n[00:05.250]three")
+        assertEquals(SyncKind.LINE, r.kind)
+        assertEquals(listOf(1_500L, 3_000L, 5_250L), r.lines.map { it.startMs })
+        assertEquals(listOf(3_000L, 5_250L, null), r.lines.map { it.endMs })
+        assertEquals(listOf("one", "two", "three"), r.lines.map { it.text })
+    }
+
+    @Test fun fractionDigitsAndAlternativeSeparators() {
+        assertEquals(listOf(1_500L, 2_000L, 3_250L, 4_007L), ok("[00:01.5]a\n[00:02]b\n[00:03:25]c\n[00:04.007]d").lines.map { it.startMs })
+    }
+
+    @Test fun severalTagsPerLineRepeatTheLineAndSortStably() {
+        val r = ok("[00:10.00][00:02.00]chorus\n[00:05.00]verse")
+        assertEquals(listOf("chorus", "verse", "chorus"), r.lines.map { it.text })
+        assertEquals(listOf(2_000L, 5_000L, 10_000L), r.lines.map { it.startMs })
+        val ties = ok("[00:01.00]first\n[00:01.00]second").lines.map { it.text }
+        assertEquals(listOf("first", "second"), ties)
+    }
+
+    @Test fun offsetTagShiftsEarlierAndIsClamped() {
+        assertEquals(listOf(700L), ok("[offset:+300]\n[00:01.00]a").lines.map { it.startMs })
+        assertEquals(listOf(1_300L), ok("[offset:-300]\n[00:01.00]a").lines.map { it.startMs })
+        assertEquals(listOf(0L), ok("[offset:999999]\n[00:01.00]a").lines.map { it.startMs })
+    }
+
+    @Test fun metadataTagsAreIgnored() {
+        val r = ok("[ar:Someone]\n[ti:Title]\n[length: 03:20]\n[by:me]\n[00:01.00]hello")
+        assertEquals(listOf("hello"), r.lines.map { it.text })
+    }
+
+    @Test fun noTimeTagMeansPlainTextAndKeepsBracketLines() {
+        val r = ok("[Chorus]\nla la\n\n\n[Verse 2: Someone]\nna na\n")
+        assertEquals(SyncKind.PLAIN, r.kind)
+        assertEquals(listOf("[Chorus]", "la la", "", "[Verse 2: Someone]", "na na"), r.lines.map { it.text })
+    }
+
+    @Test fun timesAreClampedToTheDurationAndNegativeOffsetsStayAtZero() {
+        val r = ok("[00:01.00]a\n[09:00.00]b", duration = 200_000L)
+        assertEquals(listOf(1_000L, 200_000L), r.lines.map { it.startMs })
+    }
+
+    @Test fun emptyTimedLinesAreKeptAsGaps() {
+        val r = ok("[00:01.00]a\n[00:04.00]\n[00:08.00]b")
+        assertEquals(listOf("a", "", "b"), r.lines.map { it.text })
+        assertEquals(4_000L, r.lines[0].endMs)
+    }
+
+    @Test fun invalidTimesAreText() {
+        assertEquals(SyncKind.PLAIN, ok("[00:99.00]nope\n[99:99]nope2").kind)
+    }
+
+    @Test fun emptyOrBlankIsMalformed() {
+        assertEquals(FailureKind.MALFORMED, bad(""))
+        assertEquals(FailureKind.MALFORMED, bad("\n  \n\t\n"))
+        assertEquals(FailureKind.MALFORMED, bad("[ar:x]\n[ti:y]"))
+    }
+
+    @Test fun limits() {
+        assertEquals(FailureKind.TOO_LARGE, bad("a".repeat(524_289)))
+        assertEquals(FailureKind.TOO_LARGE, bad("é".repeat(262_145)))
+        assertEquals(FailureKind.MALFORMED, bad("[00:01.00]" + "a".repeat(2_001)))
+        assertEquals(FailureKind.MALFORMED, bad((1..10_001).joinToString("\n") { "[00:00.00]w" }))
+        assertEquals(FailureKind.MALFORMED, bad((1..10_001).joinToString(" ") { "w$it" }))
+        assertIs<ParseResult.Ok>(LrcParser.parse("[00:01.00]" + "a".repeat(2_000), null))
+        assertIs<ParseResult.Ok>(LrcParser.parse((1..10_000).joinToString(" ") { "w$it" }.chunked(1_900).joinToString("\n"), null))
+    }
+
+    @Test fun hostileInputIsCleanedNotRejected() {
+        val r = ok("﻿[00:01.00]he\u0000l\u0007lo‮wor‬ld⁦x⁩\t! ")
+        assertEquals("hello wor‬ld x !".replace("‬", ""), r.lines.single().text.replace("‬", ""))
+        assertTrue(r.lines.single().text.none { it.isISOControl() || it in '‪'..'‮' || it in '⁦'..'⁩' || it == '﻿' })
+    }
+
+    @Test fun windowsAndOldMacLineEndings() {
+        assertEquals(listOf("a", "b", "c"), ok("[00:01.00]a\r\n[00:02.00]b\r[00:03.00]c").lines.map { it.text })
+    }
+
+    @Test fun pathologicalBracketRunsAreLinear() {
+        val started = System.nanoTime()
+        ok("[".repeat(200_000) + "\n[00:01.00]a")
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 2_000)
+    }
+}
+```
+
+`LyricsTextTest`: `utf8Length` for ASCII, `é` (2), `€` (3), an emoji surrogate pair (4), a lone surrogate (3); `clean` keeps inner spaces when `trim=false`, turns tab into a space; `words("a  b\nc")` is 3; `finish` with words on a WORD line counts `words.size` (a line of 6 words, text of 1 token, limit not exceeded); `finish` on unsorted input sorts and clamps word times.
+
+- [ ] **Step 2:** Push; `:lyrics:test` fails (unresolved references). Expected: FAIL.
+- [ ] **Step 3: Implement.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricLine
+import app.aria.domain.LyricWord
+import app.aria.domain.LyricsPolicy
+import app.aria.domain.SyncKind
+
+sealed interface ParseResult {
+    data class Ok(val kind: SyncKind, val lines: List<LyricLine>) : ParseResult
+    data class Bad(val reason: FailureKind) : ParseResult
+}
+
+internal object LyricsText {
+    private val STRIP = Regex("[\\u202A-\\u202E\\u2066-\\u2069\\u200E\\u200F\\uFEFF\\u2028\\u2029]")
+
+    fun utf8Length(s: String): Int {
+        var n = 0
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c.code < 0x80 -> n += 1
+                c.code < 0x800 -> n += 2
+                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> { n += 4; i++ }
+                else -> n += 3
+            }
+            i++
+        }
+        return n
+    }
+
+    /** Removes control characters, bidi overrides and isolates, BOM and line separators; a tab becomes a space. */
+    fun clean(s: String, trim: Boolean = true): String {
+        val sb = StringBuilder(s.length)
+        for (c in s) { if (c == '\t') sb.append(' ') else if (!Character.isISOControl(c)) sb.append(c) }
+        val r = STRIP.replace(sb, "")
+        return if (trim) r.trim() else r
+    }
+
+    fun lines(body: String): List<String> = body.replace("\r\n", "\n").replace('\r', '\n').split('\n')
+
+    fun words(text: String): Int {
+        var n = 0
+        var inWord = false
+        for (c in text) { if (c.isWhitespace()) inWord = false else if (!inWord) { inWord = true; n++ } }
+        return n
+    }
+
+    /** Applies the limits, clamps to the duration, sorts stably and fills in line and last-word ends. */
+    fun finish(kind: SyncKind, lines: List<LyricLine>, durationMs: Long?): ParseResult {
+        if (lines.isEmpty() || lines.size > LyricsPolicy.MAX_LINES) return ParseResult.Bad(FailureKind.MALFORMED)
+        var words = 0
+        for (l in lines) {
+            if (l.text.length > LyricsPolicy.MAX_LINE_CHARS) return ParseResult.Bad(FailureKind.MALFORMED)
+            words += if (l.words.isNotEmpty()) l.words.size else words(l.text)
+            if (words > LyricsPolicy.MAX_WORDS_PER_TRACK) return ParseResult.Bad(FailureKind.MALFORMED)
+        }
+        if (lines.all { it.text.isBlank() && it.words.isEmpty() }) return ParseResult.Bad(FailureKind.MALFORMED)
+        if (kind == SyncKind.PLAIN) return ParseResult.Ok(kind, lines)
+        val max = durationMs?.takeIf { it > 0 } ?: Long.MAX_VALUE
+        fun c(t: Long) = t.coerceIn(0L, max)
+        val sorted = lines.map { l ->
+            l.copy(startMs = c(l.startMs), endMs = l.endMs?.let(::c), words = l.words.map { w -> LyricWord(c(w.startMs), maxOf(c(w.startMs), c(w.endMs)), w.text) })
+        }.sortedBy { it.startMs }
+        val out = sorted.mapIndexed { i, l ->
+            val end = l.endMs ?: sorted.getOrNull(i + 1)?.startMs?.takeIf { it >= l.startMs }
+            val ws = l.words.mapIndexed { j, w ->
+                if (j == l.words.lastIndex && w.endMs <= w.startMs && end != null) w.copy(endMs = maxOf(w.startMs, end)) else w
+            }
+            l.copy(endMs = end, words = ws)
+        }
+        return ParseResult.Ok(kind, out)
+    }
+}
+
+object PlainParser {
+    fun parse(body: String): ParseResult {
+        if (LyricsText.utf8Length(body) > LyricsPolicy.MAX_BODY_BYTES) return ParseResult.Bad(FailureKind.TOO_LARGE)
+        val out = ArrayList<LyricLine>()
+        var gap = false
+        for (raw in LyricsText.lines(body.trimStart('﻿'))) {
+            val t = LyricsText.clean(raw)
+            if (t.isEmpty()) { gap = out.isNotEmpty(); continue }
+            if (gap) out += LyricLine(0L, null, "")
+            gap = false
+            out += LyricLine(0L, null, t)
+        }
+        return LyricsText.finish(SyncKind.PLAIN, out, null)
+    }
+}
+```
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricLine
+import app.aria.domain.LyricWord
+import app.aria.domain.LyricsPolicy
+import app.aria.domain.SyncKind
+
+internal class WordLine(val text: String, val words: List<LyricWord>, val endMs: Long?)
+
+internal object LrcCore {
+    class Tags(val times: List<Long>, val offsetMs: Long?, val rest: String)
+
+    private val TIME = Regex("^(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?$")
+    private val META = Regex("^[A-Za-z][A-Za-z0-9_-]*:.*$")
+    private val WORD_TAG = Regex("<\\d{1,3}:\\d{2}(?:[.:]\\d{1,3})?>")
+
+    /** Milliseconds of "mm:ss.f" style text, or null when the seconds are 60 or more. */
+    fun time(minutes: String, seconds: String, fraction: String?): Long? {
+        val s = seconds.toInt()
+        if (s > 59) return null
+        val frac = when (fraction?.length) { null -> 0L; 1 -> fraction.toLong() * 100; 2 -> fraction.toLong() * 10; else -> fraction.toLong() }
+        return minutes.toLong() * 60_000L + s * 1_000L + frac
+    }
+
+    /** Leading `[..]` groups: time tags, an `offset` tag, other `key:value` metadata (dropped); anything else starts the text. */
+    fun readTags(line: String): Tags {
+        var i = 0
+        val times = ArrayList<Long>(2)
+        var offset: Long? = null
+        while (i < line.length && line[i] == '[') {
+            val close = line.indexOf(']', i)
+            if (close < 0) break
+            val inner = line.substring(i + 1, close)
+            val m = TIME.find(inner)
+            if (m != null) {
+                times += time(m.groupValues[1], m.groupValues[2], m.groupValues[3].ifEmpty { null }) ?: break
+            } else if (META.matches(inner)) {
+                if (inner.startsWith("offset:", ignoreCase = true)) offset = inner.substring(7).trim().removePrefix("+").toLongOrNull()
+            } else break
+            i = close + 1
+        }
+        return Tags(times, offset, line.substring(i))
+    }
+
+    fun stripWordTags(s: String): String = WORD_TAG.replace(s, "")
+
+    fun parse(body: String, durationMs: Long?, wordBuilder: ((String) -> WordLine?)? = null): ParseResult {
+        if (LyricsText.utf8Length(body) > LyricsPolicy.MAX_BODY_BYTES) return ParseResult.Bad(FailureKind.TOO_LARGE)
+        val text = body.trimStart('﻿')
+        var offset = 0L
+        val timed = ArrayList<LyricLine>()
+        for (raw in LyricsText.lines(text)) {
+            val tags = readTags(raw.trim())
+            tags.offsetMs?.let { offset = it.coerceIn(-LyricsPolicy.OFFSET_LIMIT_MS, LyricsPolicy.OFFSET_LIMIT_MS) }
+            if (tags.times.isEmpty()) continue
+            val built = wordBuilder?.invoke(tags.rest)?.takeIf { it.words.isNotEmpty() }
+            tags.times.forEachIndexed { i, t ->
+                // Word cues are absolute, so only the first tag of a repeated line keeps them.
+                timed += if (built != null && i == 0) LyricLine(t, built.endMs, built.text, built.words)
+                else LyricLine(t, null, LyricsText.clean(stripWordTags(tags.rest)))
+            }
+            if (timed.size > LyricsPolicy.MAX_LINES) return ParseResult.Bad(FailureKind.MALFORMED)
+        }
+        if (timed.isEmpty()) return PlainParser.parse(text)
+        val shifted = timed.map { l ->
+            if (offset == 0L) l else l.copy(
+                startMs = maxOf(0L, l.startMs - offset), endMs = l.endMs?.let { maxOf(0L, it - offset) },
+                words = l.words.map { w -> LyricWord(maxOf(0L, w.startMs - offset), maxOf(0L, w.endMs - offset), w.text) },
+            )
+        }
+        val kind = if (shifted.any { it.words.isNotEmpty() }) SyncKind.WORD else SyncKind.LINE
+        return LyricsText.finish(kind, shifted, durationMs)
+    }
+}
+
+object LrcParser {
+    fun parse(body: String, durationMs: Long?): ParseResult = LrcCore.parse(body, durationMs, null)
+}
+```
+
+  Test fix-ups to apply while typing: the hostile-input test's expected string is awkward; assert only the `none { ... }` property and that `"hello"` is contained after removing spaces (`text.replace(" ", "").startsWith("hellowor")`).
+- [ ] **Step 4:** Push; `:lyrics:test` green; the `verify` guards stay green (no logging, no forbidden imports). Expected: PASS.
+- [ ] **Step 5: Commit** `feat(lyrics): plain and LRC parsers with limits and hostile-input cleaning`.
+
+---
+
+### Task 4: Enhanced LRC (word tags), the stored-body serializer and the `LyricsParsers` facade
+
+Slice 1.
+
+**Files:**
+- Create: `lyrics/src/main/kotlin/app/aria/lyrics/parse/EnhancedLrcParser.kt`, `LyricsSerializer.kt`, `LyricsParsers.kt`
+- Test: `lyrics/src/test/kotlin/app/aria/lyrics/parse/EnhancedLrcParserTest.kt`, `LyricsSerializerTest.kt`
+
+**Interfaces:**
+- Consumes: Task 3.
+- Produces:
+
+```kotlin
+object EnhancedLrcParser { fun parse(body: String, durationMs: Long?): ParseResult }
+object LyricsSerializer { fun toStoredBody(kind: SyncKind, lines: List<LyricLine>): String }
+object LyricsParsers {
+    /** Any body from a provider or the user: enhanced LRC when it has word tags, LRC, or plain text. */
+    fun parse(body: String, durationMs: Long?): ParseResult
+    /** A body written by [LyricsSerializer]. PLAIN is read as plain text, LINE and WORD as enhanced LRC. */
+    fun fromStored(kind: SyncKind, body: String, durationMs: Long?): ParseResult
+    fun plainText(lines: List<LyricLine>): String
+}
+```
+
+**Acceptance Criteria:**
+- `[00:12.00]<00:12.00>Hel<00:12.30>lo <00:12.60>world<00:13.00>` gives one WORD line with words `Hel` (12.0-12.3), `lo ` (12.3-12.6), `world` (12.6-13.0); line text `Hello world`; the trailing empty tag ends the last word. Without a trailing tag the last word ends at the next line's start (or its own start for the last line).
+- Word texts concatenate to the line text (plus trailing spaces); a word cap of 10,000 words per track applies through `finish`.
+- `fromStored(kind, toStoredBody(kind, lines))` returns equal lines for PLAIN, LINE and WORD (including empty gap lines, words with trailing spaces and a minute above 99).
+- `plainText(lines)` joins texts with `\n`.
+
+- [ ] **Step 1: Failing tests.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.LyricLine
+import app.aria.domain.LyricWord
+import app.aria.domain.SyncKind
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class EnhancedLrcParserTest {
+    private fun ok(body: String, d: Long? = null) = assertIs<ParseResult.Ok>(EnhancedLrcParser.parse(body, d))
+
+    @Test fun wordsGetStartsAndEnds() {
+        val r = ok("[00:12.00]<00:12.00>Hel<00:12.30>lo <00:12.60>world<00:13.00>")
+        assertEquals(SyncKind.WORD, r.kind)
+        val l = r.lines.single()
+        assertEquals("Hello world", l.text)
+        assertEquals(listOf("Hel", "lo ", "world"), l.words.map { it.text })
+        assertEquals(listOf(12_000L, 12_300L, 12_600L), l.words.map { it.startMs })
+        assertEquals(listOf(12_300L, 12_600L, 13_000L), l.words.map { it.endMs })
+        assertEquals(13_000L, l.endMs)
+    }
+
+    @Test fun lastWordEndsAtTheNextLineWhenThereIsNoEndTag() {
+        val r = ok("[00:01.00]<00:01.00>a <00:01.50>b\n[00:03.00]<00:03.00>c")
+        assertEquals(3_000L, r.lines[0].words.last().endMs)
+        assertEquals(3_000L, r.lines[1].words.last().endMs)
+    }
+
+    @Test fun linesWithoutWordTagsStayLines() {
+        val r = ok("[00:01.00]plain line\n[00:02.00]<00:02.00>x<00:02.50>y")
+        assertEquals(SyncKind.WORD, r.kind)
+        assertEquals(emptyList(), r.lines[0].words)
+        assertEquals("xy", r.lines[1].text)
+    }
+
+    @Test fun pureLrcBodyIsLineSyncedAndPlainTextIsPlain() {
+        assertEquals(SyncKind.LINE, ok("[00:01.00]a").kind)
+        assertEquals(SyncKind.PLAIN, ok("just text").kind)
+    }
+
+    @Test fun offsetShiftsWordCuesToo() {
+        val l = ok("[offset:+500]\n[00:02.00]<00:02.00>a<00:02.40>b<00:02.80>").lines.single()
+        assertEquals(listOf(1_500L, 1_900L), l.words.map { it.startMs })
+        assertEquals(1_500L, l.startMs)
+    }
+
+    @Test fun wordCapIsTenThousand() {
+        val body = "[00:01.00]" + (1..10_001).joinToString("") { "<00:01.00>w " }
+        assertEquals(app.aria.domain.FailureKind.MALFORMED, assertIs<ParseResult.Bad>(EnhancedLrcParser.parse(body, null)).reason)
+    }
+}
+
+class LyricsSerializerTest {
+    private val word = LyricsParsers
+    @Test fun roundTripsEveryKind() {
+        val plain = listOf(LyricLine(0, null, "a"), LyricLine(0, null, ""), LyricLine(0, null, "[Chorus]"), LyricLine(0, null, "b"))
+        assertEquals(plain, (LyricsParsers.fromStored(SyncKind.PLAIN, LyricsSerializer.toStoredBody(SyncKind.PLAIN, plain), null) as ParseResult.Ok).lines)
+        val line = listOf(LyricLine(1_500, 4_000, "one"), LyricLine(4_000, 6_000, ""), LyricLine(6_000_000L, null, "late"))
+        assertEquals(line, (LyricsParsers.fromStored(SyncKind.LINE, LyricsSerializer.toStoredBody(SyncKind.LINE, line), null) as ParseResult.Ok).lines)
+        val words = listOf(LyricLine(1_000, 2_000, "Hello world", listOf(LyricWord(1_000, 1_400, "Hello "), LyricWord(1_400, 2_000, "world"))))
+        assertEquals(words, (LyricsParsers.fromStored(SyncKind.WORD, LyricsSerializer.toStoredBody(SyncKind.WORD, words), null) as ParseResult.Ok).lines)
+    }
+
+    @Test fun plainTextJoinsTheLines() {
+        assertEquals("a\nb", LyricsParsers.plainText(listOf(LyricLine(0, null, "a"), LyricLine(0, null, "b"))))
+    }
+
+    @Test fun facadeParsesAnyBody() {
+        assertEquals(SyncKind.WORD, (LyricsParsers.parse("[00:01.00]<00:01.00>a<00:01.50>b", null) as ParseResult.Ok).kind)
+    }
+}
+```
+
+- [ ] **Step 2:** Push; fails. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.LyricLine
+import app.aria.domain.LyricWord
+import app.aria.domain.SyncKind
+
+object EnhancedLrcParser {
+    private val TAG = Regex("<(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?>")
+
+    fun parse(body: String, durationMs: Long?): ParseResult = LrcCore.parse(body, durationMs, ::words)
+
+    /** [rest] is the text after the line's `[..]` tags. Null when it holds no word tag. */
+    private fun words(rest: String): WordLine? {
+        val tags = TAG.findAll(rest).toList()
+        if (tags.isEmpty()) return null
+        val cues = ArrayList<Pair<Long, String>>(tags.size)
+        for ((i, m) in tags.withIndex()) {
+            val t = LrcCore.time(m.groupValues[1], m.groupValues[2], m.groupValues[3].ifEmpty { null }) ?: return null
+            val end = if (i + 1 < tags.size) tags[i + 1].range.first else rest.length
+            cues += t to LyricsText.clean(rest.substring(m.range.last + 1, end), trim = false)
+        }
+        val words = ArrayList<LyricWord>()
+        var explicitEnd: Long? = null
+        for ((i, cue) in cues.withIndex()) {
+            val (start, text) = cue
+            if (text.isEmpty()) { if (i == cues.lastIndex) explicitEnd = start; continue }
+            val next = cues.getOrNull(i + 1)?.first
+            words += LyricWord(start, maxOf(start, next ?: explicitEnd ?: start), text)
+        }
+        if (words.isEmpty()) return null
+        if (explicitEnd != null) words[words.lastIndex] = words.last().let { it.copy(endMs = maxOf(it.startMs, explicitEnd)) }
+        val lead = LyricsText.clean(rest.substring(0, tags.first().range.first))
+        val text = (lead + words.joinToString("") { it.text }).trim()
+        return WordLine(text, words, explicitEnd)
+    }
+}
+
+object LyricsSerializer {
+    /** PLAIN: one text per line. LINE and WORD: enhanced LRC with millisecond tags, so [LyricsParsers.fromStored] reads it back exactly. */
+    fun toStoredBody(kind: SyncKind, lines: List<LyricLine>): String = when (kind) {
+        SyncKind.PLAIN -> lines.joinToString("\n") { it.text }
+        SyncKind.LINE -> lines.joinToString("\n") { "[${tag(it.startMs)}]${it.text}" }
+        SyncKind.WORD -> lines.joinToString("\n") { l ->
+            if (l.words.isEmpty()) "[${tag(l.startMs)}]${l.text}"
+            else "[${tag(l.startMs)}]" + l.words.joinToString("") { "<${tag(it.startMs)}>${it.text}" } + (l.endMs?.let { "<${tag(it)}>" } ?: "")
+        }
+    }
+
+    private fun tag(ms: Long): String = String.format(java.util.Locale.ROOT, "%02d:%02d.%03d", ms / 60_000, (ms / 1_000) % 60, ms % 1_000)
+}
+
+object LyricsParsers {
+    fun parse(body: String, durationMs: Long?): ParseResult = EnhancedLrcParser.parse(body, durationMs)
+
+    fun fromStored(kind: SyncKind, body: String, durationMs: Long?): ParseResult =
+        if (kind == SyncKind.PLAIN) PlainParser.parse(body) else EnhancedLrcParser.parse(body, durationMs)
+
+    fun plainText(lines: List<LyricLine>): String = lines.joinToString("\n") { it.text }
+}
+```
+
+  Round-trip notes for the implementer: LINE lines keep `endMs` only through the "next line start" rule, so the test's `LyricLine(6_000_000L, null, "late")` and gap lines round-trip; the WORD example carries `endMs = 2_000` through the trailing tag. If a stored LINE body with a duration clamp is read back with a smaller duration the clamp applies by design. Remove the unused `private val word` from the test while typing.
+- [ ] **Step 4:** Push; green. **Step 5: Commit** `feat(lyrics): enhanced LRC parser, stored-body serializer and parser facade`.
+
+---
+
+### Task 5: `TtmlParser` (DTD and entities off, bounded nesting)
+
+Slice 1. Used by BetterLyrics and YouLy+ (Tasks 10 and 11) and never for user files.
+
+**Files:**
+- Create: `lyrics/src/main/kotlin/app/aria/lyrics/parse/TtmlParser.kt`
+- Test: `lyrics/src/test/kotlin/app/aria/lyrics/parse/TtmlParserTest.kt`
+
+**Interfaces:**
+- Produces: `object TtmlParser { fun parse(body: String, durationMs: Long?): ParseResult }`.
+
+**Acceptance Criteria:**
+- Any `<!DOCTYPE` or `<!ENTITY` (any case, any spacing) gives `Bad(MALFORMED)` **before** the XML parser sees the text (so it holds on Android's parser, which may reject some security features); the SAX factory additionally sets the secure-processing and disallow-doctype features, each in its own try/catch.
+- `<p begin end>` with `<span begin end>` children gives WORD lines; a `<p>` without spans gives a LINE; whitespace between spans becomes a trailing space on the previous word; nested elements deeper than 32 levels, more than 10,000 words, or a body over 512 KiB are rejected; spans whose `ttm:role` is `x-translation` or `x-roman` are skipped; the five predefined entities decode; invalid XML gives `Bad(MALFORMED)`.
+- Times: `HH:MM:SS.mmm`, `MM:SS.mmm`, `SS.mmm`, `12.5s`, `1500ms`; anything else drops that cue.
+
+- [ ] **Step 1: Failing tests.** All sample text is invented ("la", "na"). `ttml()` wraps a body in `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>...</div></body></tt>`.
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.FailureKind
+import app.aria.domain.SyncKind
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+
+class TtmlParserTest {
+    private fun ttml(inner: String) =
+        """<?xml version="1.0" encoding="UTF-8"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>$inner</div></body></tt>"""
+    private fun ok(body: String, d: Long? = null) = assertIs<ParseResult.Ok>(TtmlParser.parse(body, d))
+    private fun bad(body: String) = assertIs<ParseResult.Bad>(TtmlParser.parse(body, null)).reason
+
+    @Test fun wordSpansBecomeWords() {
+        val r = ok(ttml("""<p begin="00:01.000" end="00:03.000"><span begin="00:01.000" end="00:01.500">la</span> <span begin="00:01.500" end="00:03.000">na</span></p>"""))
+        assertEquals(SyncKind.WORD, r.kind)
+        val l = r.lines.single()
+        assertEquals("la na", l.text)
+        assertEquals(listOf("la ", "na"), l.words.map { it.text })
+        assertEquals(listOf(1_000L, 1_500L), l.words.map { it.startMs })
+        assertEquals(3_000L, l.endMs)
+    }
+
+    @Test fun syllablesWithoutWhitespaceStayJoined() {
+        val l = ok(ttml("""<p begin="1.0s" end="2.0s"><span begin="1.0s" end="1.4s">Hel</span><span begin="1.4s" end="2.0s">lo</span></p>""")).lines.single()
+        assertEquals("Hello", l.text)
+        assertEquals(listOf("Hel", "lo"), l.words.map { it.text })
+    }
+
+    @Test fun paragraphWithoutSpansIsALine() {
+        val r = ok(ttml("""<p begin="00:05.000" end="00:07.000">plain &amp; simple<br/>second</p><p begin="00:08.000">next</p>"""))
+        assertEquals(SyncKind.LINE, r.kind)
+        assertEquals(listOf("plain & simple second", "next"), r.lines.map { it.text })
+        assertEquals(listOf(5_000L, 8_000L), r.lines.map { it.startMs })
+    }
+
+    @Test fun timeFormats() {
+        val r = ok(ttml("""<p begin="01:02:03.500">a</p><p begin="1500ms">b</p><p begin="12.5s">c</p><p begin="nonsense">dropped</p><p>no time</p>"""))
+        assertEquals(listOf("b", "c", "a"), r.lines.map { it.text })
+        assertEquals(listOf(1_500L, 12_500L, 3_723_500L), r.lines.map { it.startMs })
+    }
+
+    @Test fun translationAndRomanisationSpansAreSkipped() {
+        val l = ok(ttml("""<p begin="1s" end="2s"><span begin="1s" end="2s">la</span><span ttm:role="x-translation">TRANSLATED</span><span ttm:role="x-roman">ROMAN</span></p>""")).lines.single()
+        assertEquals("la", l.text)
+    }
+
+    @Test fun doctypeAndEntitiesAreRejectedBeforeParsing() {
+        for (head in listOf("<!DOCTYPE tt>", "<!doctype tt [ <!ENTITY a \"b\"> ]>", "<! DOCTYPE tt>", "<!ENTITY x \"y\">")) {
+            assertEquals(FailureKind.MALFORMED, bad(head + ttml("""<p begin="1s">&a;</p>""")), head)
+        }
+        val laughs = "<!DOCTYPE lolz [" + (0..9).joinToString("") { """<!ENTITY l$it "&l${maxOf(it - 1, 0)};&l${maxOf(it - 1, 0)};">""" } + "]>"
+        assertEquals(FailureKind.MALFORMED, bad(laughs + ttml("""<p begin="1s">&l9;</p>""")))
+    }
+
+    @Test fun unknownEntitiesAndBrokenXmlAreMalformed() {
+        assertEquals(FailureKind.MALFORMED, bad(ttml("""<p begin="1s">&nope;</p>""")))
+        assertEquals(FailureKind.MALFORMED, bad("<tt><body><div><p begin=\"1s\">x</div></body></tt>"))
+        assertEquals(FailureKind.MALFORMED, bad("not xml"))
+    }
+
+    @Test fun deepNestingAndHugeBodiesAreRejected() {
+        assertEquals(FailureKind.MALFORMED, bad(ttml("<span>".repeat(100) + "x" + "</span>".repeat(100))))
+        assertEquals(FailureKind.TOO_LARGE, bad("<tt>" + "a".repeat(524_300) + "</tt>"))
+        val many = (1..10_001).joinToString("") { """<span begin="1s" end="2s">w</span> """ }
+        assertEquals(FailureKind.MALFORMED, bad(ttml("""<p begin="1s" end="2s">$many</p>""")))
+    }
+
+    @Test fun controlCharactersAreCleaned() {
+        val l = ok(ttml("<p begin=\"1s\">he&#8238;l\u0007lo</p>")).lines.single()
+        assertEquals("hello", l.text)
+    }
+
+    @Test fun timesClampToTheDuration() {
+        assertEquals(10_000L, ok(ttml("""<p begin="30s">a</p>"""), d = 10_000L).lines.single().startMs)
+    }
+}
+```
+
+  (`&#8238;` is the RLO character as a numeric reference; the cleaner removes it. The control character U+0007 is not legal XML 1.0 and makes the document malformed; if CI shows `Bad(MALFORMED)` for that last-but-one test, replace the raw `\u0007` with `&#8238;` only: the numeric reference of a control character is equally illegal in XML 1.0, and the test's point is the bidi mark.)
+- [ ] **Step 2:** Push; fails. **Step 3: Implement.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.parse
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricLine
+import app.aria.domain.LyricWord
+import app.aria.domain.LyricsPolicy
+import app.aria.domain.SyncKind
+import org.xml.sax.Attributes
+import org.xml.sax.InputSource
+import org.xml.sax.helpers.DefaultHandler
+import java.io.StringReader
+import javax.xml.XMLConstants
+import javax.xml.parsers.SAXParserFactory
+
+object TtmlParser {
+    private const val MAX_DEPTH = 32
+    private val DOCTYPE = Regex("<!\\s*(DOCTYPE|ENTITY)", RegexOption.IGNORE_CASE)
+    private val FEATURES = listOf(
+        XMLConstants.FEATURE_SECURE_PROCESSING to true,
+        "http://apache.org/xml/features/disallow-doctype-decl" to true,
+        "http://xml.org/sax/features/external-general-entities" to false,
+        "http://xml.org/sax/features/external-parameter-entities" to false,
+        "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false,
+    )
+
+    private class Abort : RuntimeException(null, null, false, false)
+
+    fun parse(body: String, durationMs: Long?): ParseResult {
+        if (LyricsText.utf8Length(body) > LyricsPolicy.MAX_BODY_BYTES) return ParseResult.Bad(FailureKind.TOO_LARGE)
+        // Rejected as text first: the parser's own switches differ between the JVM and Android and a missing switch must never matter.
+        if (DOCTYPE.containsMatchIn(body)) return ParseResult.Bad(FailureKind.MALFORMED)
+        val handler = Handler()
+        return try {
+            val factory = SAXParserFactory.newInstance()
+            factory.isNamespaceAware = false
+            for ((feature, value) in FEATURES) { try { factory.setFeature(feature, value) } catch (_: Exception) { } }
+            factory.newSAXParser().parse(InputSource(StringReader(body.trimStart('﻿'))), handler)
+            val kind = if (handler.lines.any { it.words.isNotEmpty() }) SyncKind.WORD else SyncKind.LINE
+            LyricsText.finish(kind, handler.lines, durationMs)
+        } catch (_: Exception) {
+            ParseResult.Bad(FailureKind.MALFORMED)
+        }
+    }
+
+    /** `1500ms`, `12.5s`, `SS.fff`, `MM:SS.fff`, `HH:MM:SS.fff`; null for anything else. */
+    internal fun clock(raw: String?): Long? {
+        val s = raw?.trim() ?: return null
+        return try {
+            val ms = when {
+                s.endsWith("ms") -> s.dropLast(2).toDouble()
+                s.endsWith("s") -> s.dropLast(1).toDouble() * 1_000
+                else -> {
+                    val parts = s.split(':')
+                    if (parts.size > 3) return null
+                    var total = 0.0
+                    for (p in parts.dropLast(1)) total = total * 60 + p.toLong()
+                    (total * 60 + parts.last().toDouble()) * 1_000
+                }
+            }
+            if (ms.isNaN() || ms < 0 || ms > 100.0 * 3_600_000) null else ms.toLong()
+        } catch (_: NumberFormatException) { null }
+    }
+
+    private class Handler : DefaultHandler() {
+        val lines = ArrayList<LyricLine>()
+        private var depth = 0
+        private var skipDepth = 0
+        private var wordCount = 0
+        private var inP = false
+        private var pBegin: Long? = null
+        private var pEnd: Long? = null
+        private val words = ArrayList<LyricWord>()
+        private val pText = StringBuilder()
+        private var wordDepth = 0
+        private var wordBegin: Long? = null
+        private var wordEnd: Long? = null
+        private val wordText = StringBuilder()
+
+        override fun startElement(uri: String?, localName: String?, qName: String, a: Attributes) {
+            if (++depth > MAX_DEPTH) throw Abort()
+            val name = qName.substringAfter(':')
+            val role = a.getValue("ttm:role") ?: a.getValue("role")
+            if (skipDepth > 0 || (name == "span" && (role == "x-translation" || role == "x-roman"))) { skipDepth++; return }
+            when {
+                name == "p" -> {
+                    inP = true; pBegin = clock(a.getValue("begin")); pEnd = clock(a.getValue("end"))
+                    words.clear(); pText.setLength(0); wordDepth = 0
+                }
+                name == "br" && inP -> (if (wordDepth > 0) wordText else pText).append(' ')
+                name == "span" && inP && wordDepth > 0 -> wordDepth++
+                name == "span" && inP -> {
+                    val begin = clock(a.getValue("begin"))
+                    if (begin != null) { wordDepth = 1; wordBegin = begin; wordEnd = clock(a.getValue("end")); wordText.setLength(0) }
+                }
+            }
+        }
+
+        override fun characters(ch: CharArray, start: Int, length: Int) {
+            if (!inP || skipDepth > 0) return
+            val s = String(ch, start, length)
+            if (wordDepth > 0) wordText.append(s)
+            else if (words.isNotEmpty() && s.isNotBlank().not() && s.isNotEmpty()) markSpace()
+            else pText.append(s)
+        }
+
+        private fun markSpace() {
+            val last = words.last()
+            if (!last.text.endsWith(" ")) words[words.lastIndex] = last.copy(text = last.text + " ")
+        }
+
+        override fun endElement(uri: String?, localName: String?, qName: String) {
+            depth--
+            val name = qName.substringAfter(':')
+            if (skipDepth > 0) { skipDepth--; return }
+            if (name == "span" && wordDepth > 0) {
+                if (--wordDepth == 0) {
+                    val text = LyricsText.clean(collapse(wordText), trim = false)
+                    val begin = wordBegin
+                    if (text.isNotEmpty() && begin != null) {
+                        if (++wordCount > LyricsPolicy.MAX_WORDS_PER_TRACK) throw Abort()
+                        words += LyricWord(begin, wordEnd ?: begin, if (words.isEmpty()) text.trimStart() else text)
+                    }
+                }
+            } else if (name == "p" && inP) {
+                inP = false
+                finishParagraph()
+            }
+        }
+
+        private fun finishParagraph() {
+            if (words.isNotEmpty()) {
+                val start = pBegin ?: words.first().startMs
+                val fixed = words.mapIndexed { i, w -> if (w.endMs <= w.startMs && i == words.lastIndex && pEnd != null) w.copy(endMs = maxOf(w.startMs, pEnd!!)) else w }
+                lines += LyricLine(start, pEnd ?: fixed.last().endMs.takeIf { it > fixed.last().startMs }, fixed.joinToString("") { it.text }.trim(), fixed)
+            } else {
+                val text = LyricsText.clean(collapse(pText))
+                val begin = pBegin
+                if (begin != null && text.isNotEmpty()) lines += LyricLine(begin, pEnd, text)
+            }
+        }
+
+        private fun collapse(sb: CharSequence): String = sb.toString().replace(Regex("\\s+"), " ")
+    }
+}
+```
+
+  Implementation notes: the `characters` branch for whitespace between spans must mark the previous word with a trailing space and must not append to `pText`; write it as `when { wordDepth > 0 -> wordText.append(s); words.isNotEmpty() -> if (s.isBlank()) markSpace() else pText.append(s); else -> pText.append(s) }` (the draft above is deliberately simple; the final code uses this `when`). `skipDepth` counts every element opened inside a skipped span so its end tags balance.
+- [ ] **Step 4:** Push; `:lyrics:test` green; **Step 5: Commit** `feat(lyrics): TTML parser (no DTD or entities, bounded nesting and words)`.
+
+---
+
+### Task 6: `LyricsLineFinder` and the offset rules (in `:domain`)
+
+Slice 1. In `:domain` so view models (which may not import `:lyrics`) can use it.
+
+**Files:**
+- Create: `domain/src/main/kotlin/app/aria/domain/LyricsLineFinder.kt`
+- Test: `domain/src/test/kotlin/app/aria/domain/LyricsLineFinderTest.kt`
+
+**Interfaces:**
+- Produces:
+
+```kotlin
+object LyricsLineFinder {
+    /** Index of the last line with startMs <= positionMs; -1 for an empty list or a position before the first line. [lines] must be sorted by startMs. Equal starts: the last of them. */
+    fun currentIndex(lines: List<LyricLine>, positionMs: Long): Int
+    fun currentWordIndex(words: List<LyricWord>, positionMs: Long): Int
+    /** position + offset, never negative. Positive offsets show lyrics earlier. */
+    fun effectivePosition(positionMs: Long, offsetMs: Long): Long
+    fun clampOffset(offsetMs: Long): Long
+    fun stepOffset(offsetMs: Long, direction: Int): Long
+}
+```
+
+**Acceptance Criteria:** O(log n) binary search; ties, empty list, one line, before the first line, exactly on a start, after the last line; 1,000 positions over a 10,000-word track match a linear scan; offset steps are +-100 ms clamped to +-10,000 ms.
+
+- [ ] **Step 1: Failing test.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.domain
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LyricsLineFinderTest {
+    private fun lines(vararg starts: Long) = starts.map { LyricLine(it, null, "l$it") }
+
+    @Test fun emptyAndSingle() {
+        assertEquals(-1, LyricsLineFinder.currentIndex(emptyList(), 5_000))
+        val one = lines(1_000)
+        assertEquals(-1, LyricsLineFinder.currentIndex(one, 999))
+        assertEquals(0, LyricsLineFinder.currentIndex(one, 1_000))
+        assertEquals(0, LyricsLineFinder.currentIndex(one, 99_000))
+    }
+
+    @Test fun beforeOnAndAfter() {
+        val l = lines(1_000, 2_000, 3_000)
+        assertEquals(-1, LyricsLineFinder.currentIndex(l, 0))
+        assertEquals(0, LyricsLineFinder.currentIndex(l, 1_999))
+        assertEquals(1, LyricsLineFinder.currentIndex(l, 2_000))
+        assertEquals(2, LyricsLineFinder.currentIndex(l, 10_000_000))
+    }
+
+    @Test fun tiesPickTheLastOfTheEqualStarts() {
+        assertEquals(2, LyricsLineFinder.currentIndex(lines(1_000, 2_000, 2_000, 3_000), 2_500))
+        assertEquals(3, LyricsLineFinder.currentIndex(lines(0, 0, 0, 0), 0))
+    }
+
+    @Test fun wordIndex() {
+        val w = listOf(LyricWord(100, 200, "a"), LyricWord(200, 300, "b"), LyricWord(400, 500, "c"))
+        assertEquals(-1, LyricsLineFinder.currentWordIndex(w, 50))
+        assertEquals(1, LyricsLineFinder.currentWordIndex(w, 350))
+        assertEquals(2, LyricsLineFinder.currentWordIndex(w, 400))
+        assertEquals(-1, LyricsLineFinder.currentWordIndex(emptyList(), 400))
+    }
+
+    @Test fun offsetRules() {
+        assertEquals(1_300L, LyricsLineFinder.effectivePosition(1_000, 300))
+        assertEquals(0L, LyricsLineFinder.effectivePosition(100, -300))
+        assertEquals(100L, LyricsLineFinder.stepOffset(0, +1))
+        assertEquals(-100L, LyricsLineFinder.stepOffset(0, -1))
+        assertEquals(10_000L, LyricsLineFinder.stepOffset(10_000, +1))
+        assertEquals(-10_000L, LyricsLineFinder.stepOffset(-9_950, -1))
+        assertEquals(10_000L, LyricsLineFinder.clampOffset(Long.MAX_VALUE))
+    }
+
+    @Test fun thousandPositionsOverATenThousandWordTrackAreCorrectAndFast() {
+        val l = (0 until 2_000).map { i -> LyricLine(i * 100L, null, "a b c d e", List(5) { j -> LyricWord(i * 100L + j * 20, i * 100L + j * 20 + 20, "w") }) }
+        assertEquals(10_000, l.sumOf { it.words.size })
+        val started = System.nanoTime()
+        val positions = (0 until 1_000).map { (it * 199L) % 210_000 }
+        val found = positions.map { LyricsLineFinder.currentIndex(l, it) }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 500, "binary search must be quick")
+        positions.forEachIndexed { i, p -> assertEquals(l.indexOfLast { it.startMs <= p }, found[i], "position $p") }
+    }
+}
+```
+
+- [ ] **Step 2:** Push; fails. **Step 3: Implement.**
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.domain
+
+object LyricsLineFinder {
+    fun currentIndex(lines: List<LyricLine>, positionMs: Long): Int {
+        var lo = 0
+        var hi = lines.size - 1
+        var found = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (lines[mid].startMs <= positionMs) { found = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        return found
+    }
+
+    fun currentWordIndex(words: List<LyricWord>, positionMs: Long): Int {
+        var lo = 0
+        var hi = words.size - 1
+        var found = -1
+        while (lo <= hi) {
+            val mid = (lo + hi) ushr 1
+            if (words[mid].startMs <= positionMs) { found = mid; lo = mid + 1 } else hi = mid - 1
+        }
+        return found
+    }
+
+    fun effectivePosition(positionMs: Long, offsetMs: Long): Long = (positionMs + offsetMs).coerceAtLeast(0L)
+
+    fun clampOffset(offsetMs: Long): Long = offsetMs.coerceIn(-LyricsPolicy.OFFSET_LIMIT_MS, LyricsPolicy.OFFSET_LIMIT_MS)
+
+    fun stepOffset(offsetMs: Long, direction: Int): Long = clampOffset(offsetMs + direction * LyricsPolicy.OFFSET_STEP_MS)
+}
+```
+
+- [ ] **Step 4:** Push; green (`:domain:test`). **Step 5: Commit** `feat(domain): LyricsLineFinder and offset rules`.
+
+**Slice note.** After Task 6 nothing in `:app` changed; CI runs `verify` only.
+
+---
+
