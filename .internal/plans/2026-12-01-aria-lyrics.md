@@ -638,3 +638,513 @@ class FakeTextTranslator(
 - [ ] **Step 5: Commit** `feat(domain): lyrics contracts, settings type and fakes`.
 
 ---
+### Task 2: Guard scripts, provider records and the disclosure text (before any provider code)
+
+Slice 1. The guards come first so every later task is checked by them. The five provider records, the data-flow rows and the PRIVACY text are written now, **before** any code can send a request, as `docs/providers/youtube-music.md` already demands ("any third-party endpoint needs its own record, a row in data-flow.md and a PRIVACY.md entry before code that calls it is added").
+
+**Files:**
+- Create: `scripts/check-lyrics-imports.sh`, `scripts/test_check_lyrics_imports.py`, `scripts/check-provider-records.py`, `scripts/test_check_provider_records.py`, `scripts/check-lyrics-fixtures.py`, `scripts/test_check_lyrics_fixtures.py`, `scripts/check-foss-no-mlkit.sh`, `scripts/check_foss_no_mlkit.py`, `scripts/test_check_foss_no_mlkit.py`, `docs/providers/{lrclib,betterlyrics,simpmusic,youlyplus,kugou}.md`, `lyrics/src/test/resources/fixtures/CAPTURE.md` (placeholder text, completed in Task 8)
+- Modify: `scripts/check-screen-imports.sh`, `scripts/test_check_screen_imports.py`, `.github/workflows/ci.yml` (Static checks list only), `docs/data-flow.md`, `PRIVACY.md`
+
+**Interfaces:**
+- Produces: five CI guards (all run inside `verify`'s "Static checks"), importable Python functions `check(root: pathlib.Path) -> list[str]` in each `.py` script so the tests call them without a subprocess.
+
+**Acceptance Criteria:**
+- `check-lyrics-imports.sh`: fails when any file under `lyrics/src` mentions `app.aria.data|innertube|playback|music|designsystem`, when `lyrics/src/main` uses a logging API (`Timber.`, `Log.`, `println(`, `System.out/err`, `printStackTrace(`, `java.util.logging`, `HttpLoggingInterceptor`), or when `lyrics/build.gradle.kts` depends on `:data`, `:innertube`, `:playback`, `:app` or `:designsystem`.
+- `check-screen-imports.sh` also fails when anything outside `app/.../music/di/` mentions `app.aria.lyrics`.
+- `check-provider-records.py`: for every id in `LyricsProviderIds` (except `user`): record file exists with all nine fields; `- Default:` starts with `on` exactly for `DEFAULT_ENABLED`; any provider not in `{youtube-music, lrclib}` that is ON fails; a record without the word `UNVERIFIED` fails unless the fixtures manifest lists that provider as captured (`youtube-music` is exempt: its parsers are covered by the `:innertube` fixtures); the `# Provider:` name appears in a `docs/data-flow.md` table row and in `PRIVACY.md`; every `HOST = "..."` in `ProviderEndpoints.kt` (when that file exists) appears backticked in some record.
+- `check-lyrics-fixtures.py`: file names match `<provider id>.<case>.(unverified|captured).(json|txt|lrc|ttml)`; <= 4,096 bytes; no line > 300 characters; `unverified` files contain the token `UNVERIFIED`; `captured` files contain `REDACTED`, need a `manifest.json` `providers.<id>` date <= 60 days old.
+- `check-foss-no-mlkit.sh [root] [deps-file]`: fails on an `mlkit|play-services|com.google.android.gms` line in `app/build.gradle.kts` that is not a `gmsImplementation(` line or comment, on any file under `domain|data|lyrics|innertube|core|playback` build files or sources mentioning `mlkit`, on `com.google.mlkit` in `app/src` outside `gms`, `testGms`, `androidTestGms`, on a match in the optional dependency report, and on `com/google/mlkit` inside any `classes*.dex` of an APK under `app/build/outputs/apk/foss/`.
+- The provider records state data sent exactly as the spec: title, primary artist, album if any, duration rounded to seconds; only to enabled providers; only when the lyrics view is opened.
+
+- [ ] **Step 1: Failing tests.** `scripts/test_check_lyrics_imports.py`:
+
+```python
+# SPDX-License-Identifier: GPL-3.0-only
+import pathlib, subprocess
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPT = ROOT / "scripts" / "check-lyrics-imports.sh"
+
+
+def put(root, rel, text):
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(text)
+
+
+def run(root):
+    p = subprocess.run(["bash", str(SCRIPT), str(root)], capture_output=True, text=True)
+    return p.returncode, p.stdout + p.stderr
+
+
+def test_clean_module_passes(tmp_path):
+    put(tmp_path, "lyrics/src/main/kotlin/a/B.kt", "import app.aria.domain.Lyrics\nimport okhttp3.OkHttpClient\n")
+    put(tmp_path, "lyrics/build.gradle.kts", 'dependencies { api(project(":domain")) }\n')
+    code, out = run(tmp_path)
+    assert code == 0, out
+
+
+def test_forbidden_module_imports_fail(tmp_path):
+    for imp in ["app.aria.data.AriaDatabase", "app.aria.innertube.YouTube", "app.aria.playback.X", "app.aria.music.Y", "app.aria.designsystem.Z"]:
+        put(tmp_path, "lyrics/src/test/kotlin/a/T.kt", f"import {imp}\n")
+        code, out = run(tmp_path)
+        assert code == 1 and "T.kt" in out, (imp, out)
+
+
+def test_logging_in_main_fails_but_tests_may_print(tmp_path):
+    for call in ["Timber.d(x)", "Log.d(t, x)", "println(x)", "System.out.println(x)", "e.printStackTrace()", "import java.util.logging.Logger"]:
+        put(tmp_path, "lyrics/src/main/kotlin/a/B.kt", f"fun f() {{ {call} }}\n")
+        code, out = run(tmp_path)
+        assert code == 1 and "B.kt" in out, (call, out)
+    (tmp_path / "lyrics/src/main/kotlin/a/B.kt").unlink()
+    put(tmp_path, "lyrics/src/test/kotlin/a/T.kt", "fun f() { println(1) }\n")
+    code, out = run(tmp_path)
+    assert code == 0, out
+
+
+def test_build_file_may_not_depend_on_other_modules(tmp_path):
+    for dep in ["data", "innertube", "playback", "app", "designsystem"]:
+        put(tmp_path, "lyrics/build.gradle.kts", f'dependencies {{ implementation(project(":{dep}")) }}\n')
+        code, out = run(tmp_path)
+        assert code == 1 and "build.gradle.kts" in out, (dep, out)
+    put(tmp_path, "lyrics/build.gradle.kts", 'dependencies { api(project(":domain")); implementation(project(":core")) }\n')
+    code, out = run(tmp_path)
+    assert code == 0, out
+
+
+def test_missing_module_is_fine(tmp_path):
+    code, out = run(tmp_path)
+    assert code == 0, out
+```
+
+Add to `scripts/test_check_screen_imports.py`:
+
+```python
+def test_screens_may_not_import_lyrics_but_di_may(tmp_path):
+    put(tmp_path, f"{BASE}/ui/lyrics/LyricsViewModel.kt", "import app.aria.lyrics.DefaultLyricsRepository\n")
+    code, out = run(tmp_path)
+    assert code == 1 and "LyricsViewModel.kt" in out, out
+    (tmp_path / BASE / "ui/lyrics/LyricsViewModel.kt").unlink()
+    put(tmp_path, f"{BASE}/di/LyricsModule.kt", "import app.aria.lyrics.DefaultLyricsRepository\n")
+    code, out = run(tmp_path)
+    assert code == 0, out
+```
+
+`scripts/test_check_provider_records.py` builds a minimal repo in `tmp_path`:
+
+```python
+# SPDX-License-Identifier: GPL-3.0-only
+import importlib.util, json, pathlib
+
+SPEC = importlib.util.spec_from_file_location("cpr", pathlib.Path(__file__).resolve().parent / "check-provider-records.py")
+cpr = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(cpr)
+
+DOMAIN = '''package app.aria.domain
+object LyricsProviderIds {
+    const val YOUTUBE_MUSIC = "youtube-music"
+    const val LRCLIB = "lrclib"
+    const val KUGOU = "kugou"
+    const val USER = "user"
+    val DEFAULT_ORDER: List<String> = listOf(YOUTUBE_MUSIC, LRCLIB, KUGOU)
+    val DEFAULT_ENABLED: Set<String> = setOf(YOUTUBE_MUSIC, LRCLIB)
+}
+'''
+FIELDS = ["Tier", "Endpoint", "Owner", "Default", "Kill switch", "Fallback", "Data sent", "When", "Opt-in"]
+
+
+def record(name, default, extra=""):
+    lines = [f"# Provider: {name}"] + [f"- {f}: {default if f == 'Default' else 'x'}" for f in FIELDS] + [extra]
+    return "\n".join(lines) + "\n"
+
+
+def repo(tmp, kugou_default="off (UNVERIFIED)", lrclib_extra="UNVERIFIED", with_flow=True, manifest=None, endpoints=None):
+    def put(rel, text):
+        p = tmp / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+    put("domain/src/main/kotlin/app/aria/domain/Lyrics.kt", DOMAIN)
+    put("docs/providers/youtube-music.md", record("YouTube Music", "on (core)"))
+    put("docs/providers/lrclib.md", record("LRCLIB", "on", lrclib_extra))
+    put("docs/providers/kugou.md", record("KuGou", kugou_default, "UNVERIFIED"))
+    flow = "| YouTube Music | a | b | c |\n| LRCLIB | a | b | c |\n| KuGou | a | b | c |\n" if with_flow else "| LRCLIB | a |\n"
+    put("docs/data-flow.md", flow)
+    put("PRIVACY.md", "YouTube Music LRCLIB KuGou\n")
+    if manifest is not None: put("lyrics/src/test/resources/fixtures/manifest.json", json.dumps(manifest))
+    if endpoints is not None: put("lyrics/src/main/kotlin/app/aria/lyrics/http/ProviderEndpoints.kt", endpoints)
+    return tmp
+
+
+def test_complete_repo_passes(tmp_path): assert cpr.check(repo(tmp_path)) == []
+def test_missing_record_fails(tmp_path):
+    repo(tmp_path); (tmp_path / "docs/providers/kugou.md").unlink()
+    assert any("kugou" in e and "record" in e for e in cpr.check(tmp_path))
+def test_missing_field_fails(tmp_path):
+    repo(tmp_path); p = tmp_path / "docs/providers/lrclib.md"; p.write_text(p.read_text().replace("- Owner: x\n", ""))
+    assert any("Owner" in e for e in cpr.check(tmp_path))
+def test_default_must_match_the_domain(tmp_path):
+    assert any("kugou" in e and "Default" in e for e in cpr.check(repo(tmp_path, kugou_default="on")))
+def test_unverified_word_required_until_captured(tmp_path):
+    assert any("UNVERIFIED" in e for e in cpr.check(repo(tmp_path, lrclib_extra="")))
+    assert cpr.check(repo(tmp_path, lrclib_extra="", manifest={"capturedAt": "2026-12-20", "providers": {"lrclib": "2026-12-20"}})) == []
+def test_data_flow_row_required(tmp_path):
+    assert any("data-flow" in e for e in cpr.check(repo(tmp_path, with_flow=False)))
+def test_hosts_in_endpoints_must_be_recorded(tmp_path):
+    ok = 'internal object E { const val HOST = "lrclib.net" }\n'
+    repo(tmp_path, endpoints=ok); p = tmp_path / "docs/providers/lrclib.md"; p.write_text(p.read_text() + "`lrclib.net`\n")
+    assert cpr.check(tmp_path) == []
+    (tmp_path / "lyrics/src/main/kotlin/app/aria/lyrics/http/ProviderEndpoints.kt").write_text(ok + 'internal object F { const val HOST = "evil.example" }\n')
+    assert any("evil.example" in e for e in cpr.check(tmp_path))
+def test_unknown_id_needs_a_mapping(tmp_path):
+    repo(tmp_path); p = tmp_path / "domain/src/main/kotlin/app/aria/domain/Lyrics.kt"
+    p.write_text(p.read_text().replace('const val USER', 'const val NEW = "newone"\n    const val USER'))
+    assert any("newone" in e for e in cpr.check(tmp_path))
+```
+
+`scripts/test_check_lyrics_fixtures.py`:
+
+```python
+# SPDX-License-Identifier: GPL-3.0-only
+import importlib.util, json, pathlib, datetime
+
+SPEC = importlib.util.spec_from_file_location("clf", pathlib.Path(__file__).resolve().parent / "check-lyrics-fixtures.py")
+clf = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(clf)
+D = "lyrics/src/test/resources/fixtures"
+TODAY = datetime.date(2026, 12, 20)
+
+
+def put(tmp, name, text):
+    p = tmp / D / name; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+
+
+def test_empty_or_missing_dir_passes(tmp_path): assert clf.check(tmp_path, TODAY) == []
+def test_unverified_sample_passes(tmp_path):
+    put(tmp_path, "lrclib.synced.unverified.json", '{"_status": "UNVERIFIED synthetic", "x": 1}')
+    assert clf.check(tmp_path, TODAY) == []
+def test_bad_names_fail(tmp_path):
+    put(tmp_path, "lrclib.json", "UNVERIFIED"); put(tmp_path, "nobody.a.unverified.json", "UNVERIFIED")
+    errs = clf.check(tmp_path, TODAY)
+    assert any("lrclib.json" in e for e in errs) and any("nobody" in e for e in errs)
+def test_unverified_token_required(tmp_path):
+    put(tmp_path, "lrclib.a.unverified.json", "{}"); assert any("UNVERIFIED" in e for e in clf.check(tmp_path, TODAY))
+def test_size_and_line_caps(tmp_path):
+    put(tmp_path, "lrclib.big.unverified.txt", "UNVERIFIED\n" + "a" * 5000)
+    errs = clf.check(tmp_path, TODAY)
+    assert any("4096" in e for e in errs) and any("300" in e for e in errs)
+def test_captured_needs_marker_and_fresh_manifest(tmp_path):
+    put(tmp_path, "lrclib.a.captured.json", '{"_status": "REDACTED capture"}')
+    assert any("manifest" in e for e in clf.check(tmp_path, TODAY))
+    put(tmp_path, "manifest.json", json.dumps({"providers": {"lrclib": "2026-12-01"}}))
+    assert clf.check(tmp_path, TODAY) == []
+    put(tmp_path, "manifest.json", json.dumps({"providers": {"lrclib": "2026-01-01"}}))
+    assert any("older than 60 days" in e for e in clf.check(tmp_path, TODAY))
+    put(tmp_path, "manifest.json", json.dumps({"providers": {"lrclib": "2026-12-01"}}))
+    put(tmp_path, "lrclib.a.captured.json", "{}")
+    assert any("REDACTED" in e for e in clf.check(tmp_path, TODAY))
+```
+
+`scripts/test_check_foss_no_mlkit.py`:
+
+```python
+# SPDX-License-Identifier: GPL-3.0-only
+import importlib.util, pathlib, zipfile
+
+SPEC = importlib.util.spec_from_file_location("cfm", pathlib.Path(__file__).resolve().parent / "check_foss_no_mlkit.py")
+cfm = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(cfm)
+
+
+def put(tmp, rel, text):
+    p = tmp / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text)
+
+
+def test_clean_tree_passes(tmp_path):
+    put(tmp_path, "app/build.gradle.kts", 'dependencies { implementation(libs.hilt)\n    gmsImplementation(libs.mlkit.translate)\n    // mlkit note\n}\n')
+    put(tmp_path, "app/src/gms/kotlin/a/M.kt", "import com.google.mlkit.nl.translate.Translation\n")
+    assert cfm.check(tmp_path) == []
+
+def test_mlkit_in_a_shared_dependency_line_fails(tmp_path):
+    put(tmp_path, "app/build.gradle.kts", "dependencies { implementation(libs.mlkit.translate) }\n")
+    assert any("app/build.gradle.kts" in e for e in cfm.check(tmp_path))
+
+def test_mlkit_import_outside_gms_fails(tmp_path):
+    put(tmp_path, "app/src/main/kotlin/a/M.kt", "import com.google.mlkit.nl.translate.Translation\n")
+    put(tmp_path, "app/src/foss/kotlin/a/N.kt", "import com.google.mlkit.nl.translate.Translation\n")
+    errs = cfm.check(tmp_path)
+    assert any("M.kt" in e for e in errs) and any("N.kt" in e for e in errs)
+
+def test_other_modules_may_not_mention_mlkit(tmp_path):
+    put(tmp_path, "lyrics/build.gradle.kts", "implementation(libs.mlkit.translate)\n")
+    assert any("lyrics" in e for e in cfm.check(tmp_path))
+
+def test_dependency_report_and_apk_dex(tmp_path):
+    deps = tmp_path / "deps.txt"; deps.write_text("+--- com.google.mlkit:translate:17.0.3\n")
+    assert any("deps.txt" in e or "dependency" in e for e in cfm.check(tmp_path, deps))
+    deps.write_text("+--- androidx.core:core:1.0\n")
+    assert cfm.check(tmp_path, deps) == []
+    apk = tmp_path / "app/build/outputs/apk/foss/debug/app-foss-debug.apk"; apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, "w") as z: z.writestr("classes.dex", b"xx Lcom/google/mlkit/nl/Foo; xx")
+    assert any("apk" in e for e in cfm.check(tmp_path))
+    with zipfile.ZipFile(apk, "w") as z: z.writestr("classes.dex", b"xx Lapp/aria/Foo; xx")
+    assert cfm.check(tmp_path) == []
+```
+
+- [ ] **Step 2:** Push; `pytest scripts` fails (scripts missing). Expected: FAIL.
+- [ ] **Step 3: Implement.** `scripts/check-lyrics-imports.sh`:
+
+```bash
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+# :lyrics depends on :domain (and :core) only, and never logs: its one logging seam is LyricsLogger (provider id and failure kind).
+# Self-tested by scripts/test_check_lyrics_imports.py.
+set -uo pipefail
+root="${1:-.}"
+mod="$root/lyrics"
+[ -d "$mod" ] || exit 0
+fail=0
+while IFS= read -r line; do
+  echo "FAIL: :lyrics may import only :domain and :core: ${line#"$root"/}"; fail=1
+done < <(grep -rnE '\bapp\.aria\.(data|innertube|playback|music|designsystem)\b' "$mod/src" --include=*.kt 2>/dev/null)
+if [ -d "$mod/src/main" ]; then
+  while IFS= read -r line; do
+    echo "FAIL: :lyrics must not log (use LyricsLogger: provider id and failure kind only): ${line#"$root"/}"; fail=1
+  done < <(grep -rnE '\b(Timber|Log)\.[a-z]+\(|\bandroid\.util\.Log\b|\bprintln\(|System\.(out|err)\b|printStackTrace\(|java\.util\.logging|HttpLoggingInterceptor' "$mod/src/main" --include=*.kt 2>/dev/null)
+fi
+if [ -f "$mod/build.gradle.kts" ]; then
+  while IFS= read -r line; do
+    echo "FAIL: :lyrics build file depends on a forbidden module: ${line#"$root"/}"; fail=1
+  done < <(grep -nE 'project\(":(data|innertube|playback|app|designsystem)"\)' "$mod/build.gradle.kts" | sed "s#^#$mod/build.gradle.kts:#")
+fi
+exit $fail
+```
+
+In `scripts/check-screen-imports.sh` change the first grep pattern to `'\bapp\.aria\.(data|innertube|lyrics)\b'`, the message to `only the di package may import :data, :innertube or :lyrics`, and the header comment accordingly.
+
+`scripts/check-provider-records.py`:
+
+```python
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Every lyrics provider id in :domain needs a complete record in docs/providers, a data-flow row and a PRIVACY.md mention (spec 6, ADR-0004)."""
+import datetime, json, pathlib, re, sys
+
+RECORD_FILES = {"youtube-music": "youtube-music.md", "lrclib": "lrclib.md", "betterlyrics": "betterlyrics.md",
+                "simpmusic": "simpmusic.md", "youlyplus": "youlyplus.md", "kugou": "kugou.md"}
+REQUIRED = ["Tier", "Endpoint", "Owner", "Default", "Kill switch", "Fallback", "Data sent", "When", "Opt-in"]
+ON_WITHOUT_CAPTURE = {"youtube-music", "lrclib"}  # ADR-0004: the only providers that may be ON before a maintainer capture
+DOMAIN = "domain/src/main/kotlin/app/aria/domain/Lyrics.kt"
+ENDPOINTS = "lyrics/src/main/kotlin/app/aria/lyrics/http/ProviderEndpoints.kt"
+MANIFEST = "lyrics/src/test/resources/fixtures/manifest.json"
+
+
+def provider_ids(text: str):
+    block = re.search(r"object LyricsProviderIds \{(.*?)\n\}", text, re.S)
+    if not block:
+        raise ValueError("object LyricsProviderIds not found in " + DOMAIN)
+    consts = dict(re.findall(r'const val ([A-Z_]+) = "([a-z-]+)"', block.group(1)))
+    consts.pop("USER", None)
+    enabled = re.search(r"DEFAULT_ENABLED[^=]*=\s*setOf\(([^)]*)\)", block.group(1))
+    names = [n.strip() for n in enabled.group(1).split(",") if n.strip()] if enabled else []
+    return sorted(consts.values()), {consts[n] for n in names if n in consts}
+
+
+def check(root: pathlib.Path) -> list:
+    errors = []
+    ids, enabled = provider_ids((root / DOMAIN).read_text())
+    manifest = root / MANIFEST
+    captured = set(json.loads(manifest.read_text()).get("providers", {})) if manifest.exists() else set()
+    flow = (root / "docs/data-flow.md").read_text()
+    privacy = (root / "PRIVACY.md").read_text()
+    all_records = ""
+    for pid in ids:
+        fname = RECORD_FILES.get(pid)
+        if fname is None:
+            errors.append(f"{pid}: no record file mapping; add it to RECORD_FILES and write docs/providers/<name>.md")
+            continue
+        path = root / "docs/providers" / fname
+        if not path.exists():
+            errors.append(f"{pid}: no provider record at docs/providers/{fname}")
+            continue
+        text = path.read_text()
+        all_records += text
+        for field in REQUIRED:
+            if not re.search(rf"^- {re.escape(field)}\b[^:\n]*:", text, re.M):
+                errors.append(f"{pid}: record lacks the '{field}' field")
+        default = re.search(r"^- Default:\s*(\w+)", text, re.M)
+        want = "on" if pid in enabled else "off"
+        if not default or default.group(1).lower() != want:
+            errors.append(f"{pid}: 'Default' must start with '{want}' to match LyricsProviderIds.DEFAULT_ENABLED")
+        if pid in enabled and pid not in ON_WITHOUT_CAPTURE:
+            errors.append(f"{pid}: may not be ON by default without a verified capture (ADR-0004)")
+        if pid != "youtube-music" and pid not in captured and "UNVERIFIED" not in text:
+            errors.append(f"{pid}: record must say UNVERIFIED until the fixtures manifest lists a capture")
+        name = re.search(r"^# Provider:\s*(.+)$", text, re.M)
+        if not name:
+            errors.append(f"{pid}: record lacks the '# Provider: <name>' heading")
+        else:
+            n = name.group(1).strip()
+            if not any(l.startswith("|") and n in l for l in flow.splitlines()):
+                errors.append(f"{pid}: no row for '{n}' in docs/data-flow.md")
+            if n not in privacy:
+                errors.append(f"{pid}: '{n}' is not mentioned in PRIVACY.md")
+    endpoints = root / ENDPOINTS
+    if endpoints.exists():
+        for host in sorted(set(re.findall(r'HOST\s*=\s*"([^"]+)"', endpoints.read_text()))):
+            if f"`{host}`" not in all_records:
+                errors.append(f"host {host} in ProviderEndpoints.kt is in no provider record (write it backticked in the Endpoint field)")
+    return errors
+
+
+if __name__ == "__main__":
+    errs = check(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "."))
+    for e in errs:
+        print("provider-records:", e, file=sys.stderr)
+    sys.exit(1 if errs else 0)
+```
+
+(`datetime` import is unused in this file; remove it when typing.) `scripts/check-lyrics-fixtures.py`:
+
+```python
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""Lyrics fixtures are short, synthetic or redacted, named by provider, and honestly labelled (spec stress-test 3: no real lyrics in the repo)."""
+import datetime, json, pathlib, re, sys
+
+D = "lyrics/src/test/resources/fixtures"
+NAME = re.compile(r"^([a-z-]+)\.[a-z0-9_-]+\.(unverified|captured)\.(json|txt|lrc|ttml)$")
+IDS = {"youtube-music", "lrclib", "betterlyrics", "simpmusic", "youlyplus", "kugou"}
+MAX_BYTES, MAX_LINE, MAX_AGE_DAYS = 4096, 300, 60
+
+
+def check(root: pathlib.Path, today: datetime.date) -> list:
+    d = root / D
+    if not d.is_dir():
+        return []
+    errors = []
+    manifest = {}
+    if (d / "manifest.json").exists():
+        manifest = json.loads((d / "manifest.json").read_text()).get("providers", {})
+    for f in sorted(d.iterdir()):
+        if f.name in ("manifest.json", "CAPTURE.md"):
+            continue
+        m = NAME.match(f.name)
+        if not m or m.group(1) not in IDS:
+            errors.append(f"{f.name}: name must be <provider id>.<case>.(unverified|captured).(json|txt|lrc|ttml)")
+            continue
+        data = f.read_bytes()
+        text = data.decode("utf-8", "replace")
+        if len(data) > MAX_BYTES:
+            errors.append(f"{f.name}: {len(data)} bytes, over {MAX_BYTES} (fixtures are short; no real lyrics in the repo)")
+        if any(len(l) > MAX_LINE for l in text.splitlines()):
+            errors.append(f"{f.name}: a line is longer than {MAX_LINE} characters")
+        if m.group(2) == "unverified" and "UNVERIFIED" not in text:
+            errors.append(f"{f.name}: an unverified sample must contain the token UNVERIFIED")
+        if m.group(2) == "captured":
+            if "REDACTED" not in text:
+                errors.append(f"{f.name}: a captured fixture must be redacted and contain the token REDACTED")
+            when = manifest.get(m.group(1))
+            if not when:
+                errors.append(f"{f.name}: no manifest.json entry for provider {m.group(1)}")
+            elif (today - datetime.date.fromisoformat(when)).days > MAX_AGE_DAYS:
+                errors.append(f"{f.name}: capture older than {MAX_AGE_DAYS} days; rerun scripts/capture-lyrics-fixtures")
+    return errors
+
+
+if __name__ == "__main__":
+    errs = check(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "."), datetime.date.today())
+    for e in errs:
+        print("lyrics-fixtures:", e, file=sys.stderr)
+    sys.exit(1 if errs else 0)
+```
+
+`scripts/check_foss_no_mlkit.py`:
+
+```python
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+"""The FOSS flavor contains no ML Kit and no Google Play services (stress-test 8). Static scan, optional dependency report, optional APK dex scan."""
+import pathlib, re, sys, zipfile
+
+PATTERN = re.compile(r"mlkit|play-services|com\.google\.android\.gms|firebase", re.I)
+OTHER_MODULES = ["domain", "data", "lyrics", "innertube", "core", "playback"]
+GMS_DIRS = {"gms", "testGms", "androidTestGms"}
+
+
+def check(root: pathlib.Path, deps_file=None) -> list:
+    errors = []
+    gradle = root / "app/build.gradle.kts"
+    if gradle.exists():
+        for n, line in enumerate(gradle.read_text().splitlines(), 1):
+            s = line.strip()
+            if PATTERN.search(s) and not s.startswith("//") and not s.startswith("gmsImplementation("):
+                errors.append(f"app/build.gradle.kts:{n}: ML Kit and Play services belong on a gmsImplementation( line only")
+    for m in OTHER_MODULES:
+        base = root / m
+        if not base.is_dir():
+            continue
+        for f in list(base.glob("build.gradle.kts")) + [p for p in base.rglob("*.kt") if "/build/" not in str(p)]:
+            if re.search(r"mlkit", f.read_text(errors="replace"), re.I):
+                errors.append(f"{f.relative_to(root)}: ML Kit may only appear in app/src/gms")
+    src = root / "app/src"
+    if src.is_dir():
+        for sub in sorted(p for p in src.iterdir() if p.is_dir() and p.name not in GMS_DIRS):
+            for f in sub.rglob("*.kt"):
+                if "com.google.mlkit" in f.read_text(errors="replace"):
+                    errors.append(f"{f.relative_to(root)}: com.google.mlkit outside the gms source sets")
+    if deps_file and pathlib.Path(deps_file).exists():
+        for line in pathlib.Path(deps_file).read_text(errors="replace").splitlines():
+            if PATTERN.search(line):
+                errors.append(f"FOSS dependency report ({pathlib.Path(deps_file).name}) lists: {line.strip()[:120]}")
+    for apk in sorted((root / "app/build/outputs/apk/foss").rglob("*.apk")) if (root / "app/build/outputs/apk/foss").is_dir() else []:
+        with zipfile.ZipFile(apk) as z:
+            for name in z.namelist():
+                if re.fullmatch(r"classes\d*\.dex", name) and b"com/google/mlkit" in z.read(name):
+                    errors.append(f"{apk.name}: {name} contains com/google/mlkit (apk)")
+    return errors
+
+
+if __name__ == "__main__":
+    errs = check(pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "."), sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None)
+    for e in errs:
+        print("foss-no-mlkit:", e, file=sys.stderr)
+    sys.exit(1 if errs else 0)
+```
+
+`scripts/check-foss-no-mlkit.sh` (`exec python3 "$(dirname "$0")/check_foss_no_mlkit.py" "${1:-.}" "${2:-}"`) and the matching one-line shims are only needed for this script; the two hyphenated `.py` scripts are invoked directly (`python3 scripts/check-provider-records.py .`). `chmod +x` the new `.sh` files.
+
+`ci.yml` "Static checks": after `scripts/check-manifest-surface.sh` add `scripts/check-lyrics-imports.sh`, `python3 scripts/check-provider-records.py .`, `python3 scripts/check-lyrics-fixtures.py .`, `scripts/check-foss-no-mlkit.sh`. After the step "Build both flavors" add:
+
+```yaml
+      - name: FOSS flavor contains no ML Kit
+        run: |
+          ./gradlew :app:dependencies --configuration fossReleaseRuntimeClasspath --console=plain > foss-deps.txt
+          scripts/check-foss-no-mlkit.sh . foss-deps.txt
+```
+
+Records. `docs/providers/lrclib.md` (the other four follow the same nine-field layout; text below is exact):
+
+```markdown
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+# Provider: LRCLIB
+
+- Tier: 1 (public community API with documentation by its maintainers; the documentation is not in this repository and was not read in the sandbox)
+- Endpoint: `lrclib.net`, a GET with title, artist, album and duration as query parameters. **UNVERIFIED**: the path, parameter names and response fields in `ProviderEndpoints.kt` were written from memory and are confirmed or corrected by `scripts/capture-lyrics-fixtures` (maintainer-run).
+- Owner: the LRCLIB project (no relationship with Aria)
+- Default: on (ADR-0004 allows it on before a capture because the API is public and documented; the parser sample is still UNVERIFIED)
+- Kill switch: registry key `killSwitches.lyrics.lrclib` (data only). Status: the app fetches no registry yet, so the switch is not operable today (open release gate).
+- Fallback: the next enabled provider; when none has lyrics the page says no lyrics were found
+- Data sent: the track title, the primary artist, the album name if known and the duration rounded to seconds, plus the device IP address that any request reveals. No cookies, no account, no identifier of Aria.
+- When: only when the lyrics view of a track is opened and neither the cache nor the user's own lyrics answer; one provider at a time in the order set in Settings; never in the background
+- Opt-in: a switch in Settings, Lyrics (on by default for this provider); disclosed in [PRIVACY.md](../../PRIVACY.md)
+```
+
+`kugou.md`: Tier 2 (an unofficial use of a commercial service's endpoints), Endpoint `lyrics.kugou.com` and `mobileservice.kugou.com` (UNVERIFIED, from memory), Owner KuGou (Tencent Music Entertainment Group; no relationship), Default: off (Tier 2, ADR-0004), Fallback, Data sent, When, Opt-in "off until the user switches it on; Settings names it as a Tier 2 provider". `betterlyrics.md`: Tier 1 per the foundation policy but ships off, endpoint `lyrics-api.boidu.dev` (UNVERIFIED), owner "an individual maintainer of the BetterLyrics project (ownership to be recorded at vetting)". `simpmusic.md`: `api-lyrics.simpmusic.org` (UNVERIFIED), owner the SimpMusic project (to be recorded at vetting). `youlyplus.md`: Tier 2, `lyricsplus.prjktla.workers.dev` (UNVERIFIED), owner unknown "to be recorded at vetting; if no public, intended-for-use API is found the provider does not ship (spec section 11)". All four say `Default: off`.
+
+`docs/data-flow.md`: five rows appended to the table in the same shape as the existing ones (columns Provider, Data, When, Opt-in), for example `| LRCLIB (lyrics) | Track title, primary artist, album if known and duration in whole seconds, plus the device IP address | Only when the lyrics view of a track is opened and the on-device cache has no answer; one provider at a time in the user's order; never in the background | On by default; switch in Settings |` and for each of the other four `| KuGou (lyrics) | ... | ... | Off by default; switch in Settings |`; a row `| YouTube Music, lyrics (same provider) | The video ID of the track | Same condition as above, first for YouTube tracks | On by default (core provider); switch in Settings |` is added too. A paragraph is added below the table: "Lyrics are copyrighted text from third-party providers. Aria does not host or redistribute them: the text is fetched at the user's request, kept in an on-device cache (90 days, cleared by 'Clear lyrics cache') and shown to the user. The user's own pasted or imported lyrics stay on the device and are never sent anywhere. No lyric text, title or URL is written to logs or crash reports. The GMS flavor can download an on-device translation pack from Google (model download only; the lyric text is translated on the device); the FOSS flavor contains no such component."
+
+`PRIVACY.md`: a paragraph "Lyrics: when you open the lyrics of a track, Aria asks the lyrics providers you have switched on, one after the other, until one has them. Each request contains the track's title, its main artist, the album name if known and its length in seconds, and reveals your IP address to that provider. LRCLIB and YouTube Music are on by default; BetterLyrics, SimpMusic, YouLy+ and KuGou are off until you switch them on in Settings. The lyrics come from those third parties; Aria does not host or redistribute them. Found lyrics are kept on your device for up to 90 days and can be cleared in Settings. Lyrics you paste or import stay on your device and are never sent anywhere. In the Google Play flavor, translation on the device may download a language pack from Google."
+
+`lyrics/src/test/resources/fixtures/CAPTURE.md`: "Fixtures in this folder are short synthetic samples labelled UNVERIFIED, or redacted captures. Real lyric text must never be committed. Capture procedure: Task 8."
+
+- [ ] **Step 4:** Push; `verify` green: `pytest scripts` passes the new tests, `check-provider-records.py` passes against the real repo (all six ids have records, `docs/data-flow.md` and `PRIVACY.md` contain the five names; `ProviderEndpoints.kt` does not exist yet). If the real `Lyrics.kt` block regex fails (the object ends with `}` at column 0), fix the script. Expected: PASS.
+- [ ] **Step 5: Commit** `ci: lyrics guards (imports, provider records, fixtures, FOSS has no ML Kit) and provider disclosure records`.
+
+---
+
