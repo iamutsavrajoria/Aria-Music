@@ -2046,3 +2046,551 @@ object LyricsLineFinder {
 
 ---
 
+
+### Task 7: Hardened HTTP client (https, exact host allow-list, per-hop redirect gate, size cap before parsing)
+
+Slice 1. The only way any adapter in `:lyrics` touches the network. Same pattern as `RedirectGateInterceptor` in `AriaImageLoader.kt` (an *application* interceptor that follows redirects by hand, because a network interceptor only runs after DNS and TLS to the foreign host). `ProviderEndpoints.kt` holds every endpoint constant in one file; **all of them are candidates written from memory, UNVERIFIED** (Global Constraints). The Task 0 canary is deleted here.
+
+**Files:**
+- Create: `lyrics/src/main/kotlin/app/aria/lyrics/http/HostPolicy.kt`, `BoundedBody.kt`, `LyricsHttp.kt`, `ProviderEndpoints.kt`
+- Delete: `lyrics/src/main/kotlin/app/aria/lyrics/Canary.kt`
+- Test: `lyrics/src/test/kotlin/app/aria/lyrics/http/HostPolicyTest.kt`, `BoundedBodyTest.kt`, `LyricsHttpTest.kt`, `LyricsUrlsTest.kt`, and the shared helpers `FakeNetwork.kt`, `FakeLyricsHttp.kt` (test sources, reused by Tasks 8 to 11)
+
+**Interfaces:**
+- Consumes: `FailureKind`, `LyricsPolicy` (Task 1), OkHttp (Task 0).
+- Produces (all `internal` to `:lyrics`):
+
+```kotlin
+class HostPolicy(hosts: Set<String>) { val hosts: Set<String>; fun allows(url: HttpUrl): Boolean }
+sealed interface HttpResult {
+    data class Body(val text: String) : HttpResult      // 2xx, at most MAX_BODY_BYTES, decoded as UTF-8
+    data object NotFound : HttpResult                    // 404, 410, 204
+    data class Failed(val kind: FailureKind) : HttpResult
+}
+interface LyricsHttpClient { suspend fun get(url: HttpUrl, hosts: HostPolicy): HttpResult }   // never throws except CancellationException
+class OkLyricsHttp(base: OkHttpClient = OkHttpClient()) : LyricsHttpClient
+object LyricsClients { fun hardened(base: OkHttpClient): OkHttpClient }
+class HostGate(maxHops: Int = 3) : okhttp3.Interceptor
+class BlockedException : java.io.IOException
+object BoundedBody { fun readText(response: Response, cap: Long): String? }   // null when larger than cap
+fun kindOf(e: Throwable): FailureKind
+object LyricsUrls { fun build(host: String, path: String, params: List<Pair<String, String?>> = emptyList()): HttpUrl }
+object LrcLibEndpoint { HOST, GET_PATH, SEARCH_PATH }   object KuGouEndpoint { SEARCH_HOST, SEARCH_PATH, LYRICS_HOST, CANDIDATES_PATH, DOWNLOAD_PATH }
+object BetterLyricsEndpoint { HOST, PATH }   object SimpMusicEndpoint { HOST, PATH }   object YouLyPlusEndpoint { HOST, PATH }
+```
+
+**Acceptance Criteria:**
+- A request is sent only when its URL is `https`, port 443, host exactly in the policy's set (case-insensitive, no subdomain, no look-alike, no user info). Every redirect hop is checked **before** any connection to the target is opened; a redirect to another host, to `http`, to a look-alike or to a malformed `Location` ends in `Failed(BLOCKED)` and the foreign host is never contacted; at most 3 hops; a loop ends in `Failed(BLOCKED)`.
+- Only GET is sent; the only header the client adds is `Accept`; no cookie jar (`CookieJar.NO_COOKIES`), no `Authorization`, no custom `User-Agent`, `followRedirects(false)`, `followSslRedirects(false)`, no cache, no connection retries; connect, read, write and call timeouts are 4,000 ms.
+- The body is size-capped **while reading**: a declared `Content-Length` over `LyricsPolicy.MAX_BODY_BYTES` fails without reading; a stream without a length stops reading after the cap and gives `Failed(TOO_LARGE)`; a body of exactly the cap is accepted. Nothing is parsed before the cap check.
+- 404, 410 and 204 give `NotFound`; any other non-2xx gives `Failed(HTTP)`; `UnknownHostException`, `ConnectException`, `NoRouteToHostException` give `OFFLINE`; `InterruptedIOException` (call timeout) gives `TIMEOUT`; the gate gives `BLOCKED`; anything else `UNKNOWN`. A cancelled coroutine cancels the OkHttp call. No exception message or log line contains a URL, a host or a query (the gate's message is the constant `blocked`).
+- Every `HOST` constant is a bare lowercase host and is accepted by `HostPolicy`; `scripts/check-provider-records.py` still passes (each host appears backticked in its record).
+
+- [ ] **Step 1: Failing tests.** `FakeNetwork.kt` (a fake network, no real I/O; the OkHttp client under test wraps it):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import okio.BufferedSource
+
+/** What the fake server answers for one URL. */
+internal sealed interface Reply {
+    data class Ok(val body: String, val code: Int = 200) : Reply
+    data class Redirect(val location: String, val code: Int = 302) : Reply
+    /** A body of [size] bytes of "a" that reports no length (like a chunked response). */
+    data class Streamed(val size: Long) : Reply
+    /** A body that declares [declared] bytes but is small. */
+    data class Declared(val declared: Long) : Reply
+}
+
+/** Application-level fake: records every URL it is asked for and the header names of each request. Unknown URLs answer 200 "ok". */
+internal class FakeNetwork(private val routes: Map<String, Reply> = emptyMap()) : Interceptor {
+    val fetched = mutableListOf<String>()
+    val headerNames = mutableListOf<Set<String>>()
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val url = request.url.toString()
+        fetched += url
+        headerNames += request.headers.names()
+        val b = Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+        return when (val r = routes[url] ?: Reply.Ok("ok")) {
+            is Reply.Ok -> b.code(r.code).message("m").body(r.body.toResponseBody("text/plain".toMediaType())).build()
+            is Reply.Redirect -> b.code(r.code).message("m").header("Location", r.location).body("".toResponseBody()).build()
+            is Reply.Streamed -> b.code(200).message("OK").body(object : ResponseBody() {
+                override fun contentType() = "text/plain".toMediaType()
+                override fun contentLength() = -1L
+                override fun source(): BufferedSource = Buffer().apply { write(ByteArray(r.size.toInt()) { 'a'.code.toByte() }) }
+            }).build()
+            is Reply.Declared -> b.code(200).message("OK").body(object : ResponseBody() {
+                override fun contentType() = "text/plain".toMediaType()
+                override fun contentLength() = r.declared
+                override fun source(): BufferedSource = Buffer().writeUtf8("tiny")
+            }).build()
+        }
+    }
+}
+```
+
+`FakeLyricsHttp.kt` (used by every provider test; scripted by URL, no OkHttp):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.HttpUrl
+
+internal class FakeLyricsHttp(private val handler: (HttpUrl) -> HttpResult) : LyricsHttpClient {
+    val urls = mutableListOf<HttpUrl>()
+    val policies = mutableListOf<HostPolicy>()
+    override suspend fun get(url: HttpUrl, hosts: HostPolicy): HttpResult { urls += url; policies += hosts; return handler(url) }
+}
+```
+
+`HostPolicyTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class HostPolicyTest {
+    private val policy = HostPolicy(setOf("lrclib.net"))
+
+    @Test fun exactHttpsHostOnPort443IsAllowed() {
+        assertTrue(policy.allows("https://lrclib.net/api/get?q=1".toHttpUrl()))
+        assertTrue(policy.allows("https://LRCLIB.NET/x".toHttpUrl()))
+        assertTrue(policy.allows("https://lrclib.net:443/x".toHttpUrl()))
+    }
+
+    @Test fun everythingElseIsRefused() {
+        for (u in listOf(
+            "http://lrclib.net/x", "https://lrclib.net:8443/x", "https://lrclib.net.evil.example/x", "https://api.lrclib.net/x",
+            "https://evil.example/x", "https://user:pw@lrclib.net/x", "https://lrclib.net@evil.example/x", "https://xn--lrclib-9xa.net/x",
+        )) assertFalse(policy.allows(u.toHttpUrl()), u)
+    }
+
+    @Test fun hostSetsAreValidated() {
+        assertEquals(setOf("a.example", "b.example"), HostPolicy(setOf("A.example", "b.example")).hosts)
+        for (bad in listOf(emptySet(), setOf(""), setOf("*.example"), setOf("a.example/x"), setOf("a.example:443"))) assertFailsWith<IllegalArgumentException> { HostPolicy(bad) }
+    }
+}
+```
+
+`BoundedBodyTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class BoundedBodyTest {
+    private fun response(body: String, length: Long? = null) = Response.Builder().request(Request.Builder().url("https://lrclib.net/").build())
+        .protocol(Protocol.HTTP_1_1).code(200).message("OK")
+        .body(if (length == null) body.toResponseBody("text/plain".toMediaType()) else object : okhttp3.ResponseBody() {
+            override fun contentType() = "text/plain".toMediaType()
+            override fun contentLength() = length
+            override fun source() = okio.Buffer().writeUtf8(body)
+        }).build()
+
+    @Test fun smallBodyIsReadAsUtf8() = assertEquals("héllo", BoundedBody.readText(response("héllo"), 100))
+    @Test fun bodyOfExactlyTheCapIsAccepted() = assertEquals("a".repeat(100), BoundedBody.readText(response("a".repeat(100)), 100))
+    @Test fun oneByteOverTheCapIsRefused() = assertNull(BoundedBody.readText(response("a".repeat(101)), 100))
+    @Test fun aDeclaredLengthOverTheCapIsRefusedWithoutReading() = assertNull(BoundedBody.readText(response("tiny", length = 101), 100))
+    @Test fun anUndeclaredLengthIsStillCapped() = assertNull(BoundedBody.readText(response("a".repeat(500), length = -1), 100))
+    @Test fun malformedUtf8BecomesReplacementCharactersNotAnException() {
+        val bytes = okio.Buffer().write(byteArrayOf(0x61, 0xC3.toByte(), 0x28)).readUtf8()
+        assertEquals(3, BoundedBody.readText(response(bytes), 100)!!.length)
+    }
+}
+```
+
+`LyricsUrlsTest.kt` and the endpoint sanity test:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LyricsUrlsTest {
+    @Test fun buildsHttpsUrlsAndEncodesValues() {
+        val u = LyricsUrls.build("lrclib.net", "api/get", listOf("track_name" to "AC/DC & Co", "album_name" to null, "duration" to "181"))
+        assertEquals("https", u.scheme); assertEquals("lrclib.net", u.host); assertEquals("/api/get", u.encodedPath)
+        assertEquals("AC/DC & Co", u.queryParameter("track_name")); assertEquals(null, u.queryParameter("album_name")); assertEquals("181", u.queryParameter("duration"))
+        assertTrue("&" !in u.encodedQuery!!.substringAfter("track_name="). substringBefore("&album").replace("%26", ""))
+    }
+
+    @Test fun everyEndpointHostIsABareLowercaseHostThePolicyAccepts() {
+        val hosts = listOf(
+            LrcLibEndpoint.HOST, KuGouEndpoint.SEARCH_HOST, KuGouEndpoint.LYRICS_HOST, BetterLyricsEndpoint.HOST, SimpMusicEndpoint.HOST, YouLyPlusEndpoint.HOST,
+        )
+        for (h in hosts) { assertEquals(h.lowercase(), h); HostPolicy(setOf(h)) }
+        assertEquals(hosts.size, hosts.toSet().size)
+    }
+}
+```
+
+`LyricsHttpTest.kt` (the OkHttp client wraps the fake network; `runBlocking`, not `runTest`, because OkHttp answers on its own threads):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricsPolicy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import okhttp3.CookieJar
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class LyricsHttpTest {
+    private val lrclib = HostPolicy(setOf("lrclib.net"))
+    private val a = "https://lrclib.net/a"
+    private fun http(net: Interceptor) = OkLyricsHttp(OkHttpClient.Builder().addInterceptor(net).build())
+    private fun get(net: FakeNetwork, url: String, policy: HostPolicy = lrclib) = runBlocking { http(net).get(url.toHttpUrl(), policy) }
+
+    @Test fun aSuccessfulBodyIsReturned() {
+        val net = FakeNetwork(mapOf(a to Reply.Ok("{\"x\":1}")))
+        assertEquals(HttpResult.Body("{\"x\":1}"), get(net, a)); assertEquals(listOf(a), net.fetched)
+    }
+
+    @Test fun onlyAcceptIsSentAndNothingIdentifying() {
+        val net = FakeNetwork(); get(net, a)
+        assertEquals(setOf("Accept"), net.headerNames.single())
+    }
+
+    @Test fun theClientIsHardened() {
+        val c = LyricsClients.hardened(OkHttpClient())
+        assertFalse(c.followRedirects); assertFalse(c.followSslRedirects); assertTrue(c.cookieJar === CookieJar.NO_COOKIES)
+        assertEquals(null, c.cache); assertFalse(c.retryOnConnectionFailure)
+        for (t in listOf(c.connectTimeoutMillis, c.readTimeoutMillis, c.writeTimeoutMillis, c.callTimeoutMillis)) assertEquals(4_000, t)
+        assertIs<HostGate>(c.interceptors.first())
+    }
+
+    @Test fun plainHttpAndForeignHostsAreNeverContacted() {
+        for (u in listOf("http://lrclib.net/a", "https://evil.example/a", "https://lrclib.net:8443/a", "https://lrclib.net.evil.example/a")) {
+            val net = FakeNetwork()
+            assertEquals(HttpResult.Failed(FailureKind.BLOCKED), get(net, u), u); assertEquals(emptyList<String>(), net.fetched, u)
+        }
+    }
+
+    @Test fun aRedirectOffTheAllowListIsNeverFollowed() {
+        for (target in listOf("https://evil.example/b", "http://lrclib.net/b", "https://lrclib.net.evil.example/b", "file:///etc/passwd", "https://lrclib.net:8443/b")) {
+            val net = FakeNetwork(mapOf(a to Reply.Redirect(target)))
+            assertEquals(HttpResult.Failed(FailureKind.BLOCKED), get(net, a), target); assertEquals(listOf(a), net.fetched, target)
+        }
+    }
+
+    @Test fun aRedirectWithoutAUsableLocationIsBlocked() {
+        val net = FakeNetwork(mapOf(a to Reply.Redirect("")))
+        assertEquals(HttpResult.Failed(FailureKind.BLOCKED), get(net, a))
+    }
+
+    @Test fun redirectsBetweenAllowedHostsAndRelativeOnesAreFollowed() {
+        val both = HostPolicy(setOf("lrclib.net", "lyrics.kugou.com"))
+        val net = FakeNetwork(mapOf(a to Reply.Redirect("https://lyrics.kugou.com/b"), "https://lyrics.kugou.com/b" to Reply.Redirect("/c"), "https://lyrics.kugou.com/c" to Reply.Ok("end")))
+        assertEquals(HttpResult.Body("end"), get(net, a, both)); assertEquals(listOf(a, "https://lyrics.kugou.com/b", "https://lyrics.kugou.com/c"), net.fetched)
+    }
+
+    @Test fun redirectLoopsAndLongChainsAreCut() {
+        val net = FakeNetwork(mapOf(a to Reply.Redirect(a)))
+        assertEquals(HttpResult.Failed(FailureKind.BLOCKED), get(net, a)); assertEquals(4, net.fetched.size)
+    }
+
+    @Test fun statusCodesMapToResults() {
+        for (c in listOf(404, 410, 204)) assertEquals(HttpResult.NotFound, get(FakeNetwork(mapOf(a to Reply.Ok("", c))), a), "$c")
+        for (c in listOf(400, 403, 429, 500, 503, 304)) assertEquals(HttpResult.Failed(FailureKind.HTTP), get(FakeNetwork(mapOf(a to Reply.Ok("x", c))), a), "$c")
+    }
+
+    @Test fun oversizeBodiesAreRefusedBeforeParsing() {
+        val cap = LyricsPolicy.MAX_BODY_BYTES.toLong()
+        assertEquals(HttpResult.Failed(FailureKind.TOO_LARGE), get(FakeNetwork(mapOf(a to Reply.Declared(cap + 1))), a))
+        assertEquals(HttpResult.Failed(FailureKind.TOO_LARGE), get(FakeNetwork(mapOf(a to Reply.Streamed(cap + 1))), a))
+        assertIs<HttpResult.Body>(get(FakeNetwork(mapOf(a to Reply.Streamed(cap))), a))
+    }
+
+    @Test fun failuresAreMappedToKinds() {
+        assertEquals(FailureKind.OFFLINE, kindOf(UnknownHostException())); assertEquals(FailureKind.OFFLINE, kindOf(ConnectException()))
+        assertEquals(FailureKind.TIMEOUT, kindOf(SocketTimeoutException())); assertEquals(FailureKind.TIMEOUT, kindOf(java.io.InterruptedIOException("timeout")))
+        assertEquals(FailureKind.BLOCKED, kindOf(BlockedException())); assertEquals(FailureKind.UNKNOWN, kindOf(IOException("x")))
+        assertEquals("blocked", BlockedException().message)
+        val thrower = Interceptor { throw UnknownHostException("lrclib.net") }
+        assertEquals(HttpResult.Failed(FailureKind.OFFLINE), runBlocking { http(thrower).get(a.toHttpUrl(), lrclib) })
+    }
+
+    @Test fun cancellingTheCoroutineCancelsTheCall() {
+        val started = CountDownLatch(1); val sawCancel = AtomicBoolean(false)
+        val slow = Interceptor { chain ->
+            started.countDown()
+            val end = System.nanoTime() + 5_000_000_000L
+            while (!chain.call().isCanceled() && System.nanoTime() < end) Thread.sleep(5)
+            sawCancel.set(chain.call().isCanceled()); throw IOException("Canceled")
+        }
+        runBlocking {
+            val job = launch(Dispatchers.Default) { http(slow).get(a.toHttpUrl(), lrclib) }
+            assertTrue(started.await(2, TimeUnit.SECONDS)); job.cancelAndJoin()
+        }
+        repeat(100) { if (!sawCancel.get()) Thread.sleep(20) }
+        assertTrue(sawCancel.get())
+    }
+}
+```
+
+- [ ] **Step 2:** Push; `:lyrics:test` fails to compile (unresolved `HostPolicy` and the others). Expected: FAIL.
+- [ ] **Step 3: Implement.** Delete `Canary.kt`. `HostPolicy.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.HttpUrl
+
+/** An exact host allow-list: https, port 443, no user info, host equal to one entry (no subdomains, no wildcards). */
+internal class HostPolicy(hosts: Set<String>) {
+    val hosts: Set<String> = hosts.map { it.lowercase() }.toSet()
+
+    init {
+        require(this.hosts.isNotEmpty() && this.hosts.all { it.isNotBlank() && '/' !in it && ':' !in it && '*' !in it && '@' !in it }) { "invalid host set" }
+    }
+
+    fun allows(url: HttpUrl): Boolean =
+        url.isHttps && url.port == 443 && url.host in hosts && url.username.isEmpty() && url.password.isEmpty()
+}
+```
+
+`BoundedBody.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.Response
+import okio.Buffer
+
+internal object BoundedBody {
+    /**
+     * At most [cap] bytes, decoded as UTF-8 (malformed input becomes replacement characters); null when the body is larger. A declared length over
+     * the cap fails without reading; otherwise reading stops once the cap is passed, so a compressed bomb or an endless stream cannot fill memory
+     * (OkHttp has already decompressed what this reads).
+     */
+    fun readText(response: Response, cap: Long): String? {
+        if (response.body.contentLength() > cap) return null
+        val source = response.body.source()
+        val buffer = Buffer()
+        while (buffer.size <= cap) { if (source.read(buffer, 8_192L) < 0L) break }
+        if (buffer.size > cap) return null
+        return buffer.readUtf8()
+    }
+}
+```
+
+`LyricsHttp.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricsPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.CookieJar
+import okhttp3.HttpUrl
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+
+internal sealed interface HttpResult {
+    data class Body(val text: String) : HttpResult
+    data object NotFound : HttpResult
+    data class Failed(val kind: FailureKind) : HttpResult
+}
+
+internal interface LyricsHttpClient {
+    /** Never throws except [CancellationException]. [hosts] gates the first request and every redirect hop. */
+    suspend fun get(url: HttpUrl, hosts: HostPolicy): HttpResult
+}
+
+/** Thrown by [HostGate]. The message is constant: it never carries a URL or host. */
+internal class BlockedException : IOException("blocked")
+
+/**
+ * Application interceptor: checks the policy before every hop and follows redirects by hand (the client has followRedirects(false)),
+ * so no connection is ever opened to a host outside the set. The policy travels on the request as a tag.
+ */
+internal class HostGate(private val maxHops: Int = 3) : Interceptor {
+    override fun intercept(chain: Interceptor.Chain): Response {
+        var request = chain.request()
+        val policy = request.tag(HostPolicy::class.java) ?: throw BlockedException()
+        var hops = 0
+        while (true) {
+            if (request.method != "GET" || !policy.allows(request.url)) throw BlockedException()
+            val response = chain.proceed(request)
+            if (response.code !in REDIRECTS) return response
+            val target = response.header("Location")?.let { response.request.url.resolve(it) }
+            response.close()
+            if (target == null || ++hops > maxHops) throw BlockedException()
+            request = request.newBuilder().url(target).build()
+        }
+    }
+
+    private companion object { val REDIRECTS = setOf(301, 302, 303, 307, 308) }
+}
+
+internal object LyricsClients {
+    private const val TIMEOUT_MS = LyricsPolicy.PROVIDER_TIMEOUT_MS
+
+    /** [base] with redirects, cookies, cache and retries off, 4 s timeouts and the gate as its first interceptor (so no later one can bypass it). */
+    fun hardened(base: OkHttpClient): OkHttpClient = base.newBuilder()
+        .followRedirects(false).followSslRedirects(false).cookieJar(CookieJar.NO_COOKIES).cache(null).retryOnConnectionFailure(false)
+        .connectTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS).readTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .writeTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS).callTimeout(TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        .apply { interceptors().add(0, HostGate()) }
+        .build()
+}
+
+internal fun kindOf(e: Throwable): FailureKind = when (e) {
+    is BlockedException -> FailureKind.BLOCKED
+    is InterruptedIOException -> FailureKind.TIMEOUT          // includes SocketTimeoutException and the call timeout
+    is UnknownHostException, is ConnectException, is NoRouteToHostException -> FailureKind.OFFLINE
+    else -> FailureKind.UNKNOWN
+}
+
+internal class OkLyricsHttp(base: OkHttpClient = OkHttpClient()) : LyricsHttpClient {
+    private val client = LyricsClients.hardened(base)
+
+    override suspend fun get(url: HttpUrl, hosts: HostPolicy): HttpResult {
+        val request = Request.Builder().url(url).get().header("Accept", "application/json, text/plain, */*").tag(HostPolicy::class.java, hosts).build()
+        return try {
+            execute(request)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            HttpResult.Failed(kindOf(e))
+        }
+    }
+
+    private suspend fun execute(request: Request): HttpResult = suspendCancellableCoroutine { cont ->
+        val call = client.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) { if (cont.isActive) cont.resume(HttpResult.Failed(kindOf(e))) }
+            override fun onResponse(call: Call, response: Response) {
+                val result = try { response.use(::read) } catch (e: IOException) { HttpResult.Failed(kindOf(e)) } catch (e: RuntimeException) { HttpResult.Failed(FailureKind.UNKNOWN) }
+                if (cont.isActive) cont.resume(result)
+            }
+        })
+    }
+
+    private fun read(response: Response): HttpResult {
+        val code = response.code
+        if (code == 404 || code == 410 || code == 204) return HttpResult.NotFound
+        if (code !in 200..299) return HttpResult.Failed(FailureKind.HTTP)
+        val text = BoundedBody.readText(response, LyricsPolicy.MAX_BODY_BYTES.toLong()) ?: return HttpResult.Failed(FailureKind.TOO_LARGE)
+        return HttpResult.Body(text)
+    }
+}
+```
+
+`ProviderEndpoints.kt` (**every value is an UNVERIFIED candidate written from memory; Task 8's capture confirms or corrects them, one provider at a time**):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.http
+
+import okhttp3.HttpUrl
+
+// Every constant below is a candidate written from memory. UNVERIFIED: no reference app was available in the sandbox and no repo document records a
+// lyrics endpoint. The maintainer-run capture (scripts/capture-lyrics-fixtures) confirms or corrects them. Hosts are bare names; the policy adds https and 443.
+
+internal object LyricsUrls {
+    fun build(host: String, path: String, params: List<Pair<String, String?>> = emptyList()): HttpUrl =
+        HttpUrl.Builder().scheme("https").host(host).addPathSegments(path)
+            .apply { for ((k, v) in params) if (v != null) addQueryParameter(k, v) }.build()
+}
+
+internal object LrcLibEndpoint {
+    const val HOST = "lrclib.net"
+    const val GET_PATH = "api/get"
+    const val SEARCH_PATH = "api/search"
+}
+
+internal object KuGouEndpoint {
+    const val SEARCH_HOST = "mobileservice.kugou.com"
+    const val SEARCH_PATH = "api/v3/search/song"
+    const val LYRICS_HOST = "lyrics.kugou.com"
+    const val CANDIDATES_PATH = "search"
+    const val DOWNLOAD_PATH = "download"
+}
+
+internal object BetterLyricsEndpoint {
+    const val HOST = "lyrics-api.boidu.dev"
+    const val PATH = "getLyrics"
+}
+
+internal object SimpMusicEndpoint {
+    const val HOST = "api-lyrics.simpmusic.org"
+    const val PATH = "v1"
+}
+
+internal object YouLyPlusEndpoint {
+    const val HOST = "lyricsplus.prjktla.workers.dev"
+    const val PATH = "v2/lyrics/get"
+}
+```
+
+If `HttpUrl.Builder.addPathSegments(String)` does not compile (the spike read the pinned tag), split the path on `/` and call `addPathSegment` per part.
+- [ ] **Step 4:** Push; `verify` green (`:lyrics:test`, `check-lyrics-imports.sh`, `check-provider-records.py`: the five hosts appear backticked in the records written in Task 2). Expected: PASS. If a test is wrong (for example the exact hop count of the loop test, 4 fetches = the first request plus three redirects) fix the expectation and say so in the commit.
+- [ ] **Step 5: Commit** `feat(lyrics): hardened HTTP client with host allow-list, redirect gate and bounded body; remove canary`.
+
+---
