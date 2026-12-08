@@ -2594,3 +2594,988 @@ If `HttpUrl.Builder.addPathSegments(String)` does not compile (the spike read th
 - [ ] **Step 5: Commit** `feat(lyrics): hardened HTTP client with host allow-list, redirect gate and bounded body; remove canary`.
 
 ---
+
+### Task 8: Provider adapters part 1: LRCLIB and the YouTube Music adapter
+
+Slice 1. The two providers that ship ON in the first build (ADR-0004). `LrcLibProvider` lives in `:lyrics` and talks only through the Task 7 client. `YouTubeMusicLyricsProvider` lives in `:app` (`di/lyrics`, stress decision 5): it bridges `YouTube.next` / `timedLyrics` / `lyrics` through a small interface, so `:lyrics` never imports `:innertube` (a test enforces it). **This supersedes** the File Structure line `innertube/.../adapter/YouTubeLyricsSource.kt` and deviation (3) in Global Constraints: no `:innertube` file is added. **Every LRCLIB request and response detail below is an UNVERIFIED candidate**: no LRCLIB documentation is in this repository (`docs/providers/lrclib.md` records only the host and says the rest is unverified), so the request shape is recorded as "to be confirmed from the maintainer-run capture" and the tests run against hand-written `*.unverified.json` fixtures with invented text ("la la la"). No real lyric text is committed anywhere in this task.
+
+**Files:**
+- Create: `lyrics/src/main/kotlin/app/aria/lyrics/provider/ProviderSupport.kt`, `LrcLibProvider.kt`, `LyricsProviderFactory.kt`
+- Create (app): `app/src/main/kotlin/app/aria/music/di/lyrics/YouTubeLyricsBridge.kt`, `YouTubeMusicLyricsProvider.kt`; `app/src/main/kotlin/app/aria/music/di/LyricsModule.kt`
+- Create (fixtures): `lyrics/src/test/resources/fixtures/lrclib.synced.unverified.json`, `lrclib.plain.unverified.json`, `lrclib.instrumental.unverified.json`, `lrclib.empty.unverified.json`
+- Modify: `lyrics/src/test/resources/fixtures/CAPTURE.md`, `docs/providers/lrclib.md`, `docs/providers/youtube-music.md`
+- Test: `lyrics/src/test/kotlin/app/aria/lyrics/provider/ProviderSupportTest.kt`, `LrcLibProviderTest.kt`, `LyricsProviderFactoryTest.kt`; `lyrics/src/test/kotlin/app/aria/lyrics/LyricsModuleBoundaryTest.kt`; `app/src/test/kotlin/app/aria/music/di/lyrics/YouTubeMusicLyricsProviderTest.kt`, `InnerTubeLyricsBridgeTest.kt`, `YouTubeLyricsSourceHygieneTest.kt`; `app/src/test/kotlin/app/aria/music/di/LyricsModuleTest.kt`
+
+**Interfaces:**
+- Consumes: `LyricsProvider`, `LyricsRequest`, `LyricsResult`, `Lyrics`, `SyncKind`, `FailureKind`, `LyricsPolicy`, `LyricsProviderIds`, `TrackId`, `TrackSource` (Task 1); `LyricsParsers`, `ParseResult` (Tasks 3 and 4); `LyricsHttpClient`, `OkLyricsHttp`, `HttpResult`, `HostPolicy`, `LyricsUrls`, `LrcLibEndpoint`, `FakeLyricsHttp`, `FakeNetwork` (Task 7); `YouTube.next`, `YouTube.timedLyrics`, `YouTube.lyrics`, `NextResult.lyricsEndpoint` (`:innertube`, existing).
+- Produces:
+
+```kotlin
+// :lyrics, package app.aria.lyrics.provider
+internal enum class DurationMatch { MATCH, UNVERIFIED, MISMATCH }
+internal object ProviderSupport {
+    const val MAX_LABEL_CHARS = 200
+    fun durationMatch(trackMs: Long?, providerMs: Long?): DurationMatch   // shared by every provider that has a duration
+    fun secondsToMs(seconds: Double?): Long?
+    fun label(s: String?): String?                                         // control characters removed, trimmed, at most 200 chars, null when empty
+}
+internal fun JsonObject.string(key: String): String?   // also number(key): Double?, bool(key): Boolean?
+internal class LrcLibProvider(http: LyricsHttpClient, hosts: HostPolicy = HostPolicy(setOf(LrcLibEndpoint.HOST))) : LyricsProvider
+/** The only public way to get an adapter out of `:lyrics` (the adapters and the HTTP client stay internal; no OkHttp type crosses the module boundary). */
+class LyricsProviderFactory internal constructor(http: LyricsHttpClient) {
+    fun lrcLib(): LyricsProvider
+    companion object { fun create(): LyricsProviderFactory }
+}
+
+// :app, package app.aria.music.di.lyrics
+data class YouTubeLyricsPayload(val timedLrc: String?, val plainText: String?)
+interface YouTubeLyricsBridge { suspend fun fetch(videoId: String): Result<YouTubeLyricsPayload> }
+class InnerTubeLyricsBridge(next, timedLyrics, lyrics: suspend lambdas defaulting to YouTube.*) : YouTubeLyricsBridge
+class YouTubeMusicLyricsProvider(bridge: YouTubeLyricsBridge) : LyricsProvider   // id "youtube-music", matchesByTrackId = true
+
+// :app, package app.aria.music.di: Hilt object LyricsModule
+//   providerFactory(): LyricsProviderFactory   youTubeLyricsBridge(): YouTubeLyricsBridge
+//   lrcLib(f): LyricsProvider  and  youTubeMusic(b): LyricsProvider, both @IntoSet @Singleton
+```
+
+The `Set<LyricsProvider>` multibinding is what `DefaultLyricsRepository`'s wiring (repository slice, Tasks 13 to 15) injects (as `Set<@JvmSuppressWildcards LyricsProvider>`); each of Tasks 9 to 11 adds one `@IntoSet` function for its provider.
+
+**Acceptance Criteria:**
+- LRCLIB request: one GET to `https://lrclib.net/api/get` with `track_name`, `artist_name` (primary artist), `album_name` (omitted when unknown or blank) and `duration` (whole seconds, omitted when unknown), each value at most 200 characters with control characters removed; sent through `HostPolicy(setOf("lrclib.net"))`; a blank title or artist sends nothing and answers `NotFound`. **UNVERIFIED candidate.**
+- LRCLIB mapping (all pinned by tests): HTTP 404 (and 410, 204) -> `NotFound`; 429, any 5xx -> `Failed(HTTP)`; call timeout -> `Failed(TIMEOUT)`; no network -> `Failed(OFFLINE)`; foreign redirect -> `Failed(BLOCKED)`; body over 512 KiB -> `Failed(TOO_LARGE)`; a body that is not a JSON object -> `Failed(MALFORMED)`; `instrumental: true`, or neither `syncedLyrics` nor `plainLyrics` usable -> `NotFound`; `syncedLyrics` goes through `LyricsParsers.parse` (LINE, WORD or, when it has no time tags, PLAIN); when it is unusable the `plainLyrics` field is tried through `LyricsParsers.fromStored(SyncKind.PLAIN, ...)`; when nothing parses the first parser failure is returned; a `CancellationException` is rethrown and never turned into a result.
+- Duration rule (`ProviderSupport.durationMatch`, shared): both durations known and positive and within +-3,000 ms (inclusive) -> `MATCH`; farther apart -> `MISMATCH`, which LRCLIB answers as `NotFound`; either unknown -> `UNVERIFIED`, which gives `Lyrics.unverifiedMatch = true`. Matched title, artist and duration are copied onto `Lyrics` (cleaned by `label`).
+- YouTube Music: only for `TrackSource.YOUTUBE` ids (others -> `NotFound` without calling the bridge); the video id goes only to `YouTube.next` (to find the lyrics tab) and then `YouTube.timedLyrics`, falling back to `YouTube.lyrics`; the result is LINE (parsed LRC) or PLAIN, never WORD (word tags are dropped to LINE); `unverifiedMatch = false` and no duration check (`matchesByTrackId = true`); no lyrics -> `NotFound`; a failed call is `Failed(kind)` (never `NotFound`, so an error is never cached as "no lyrics"); `Result.failure(CancellationException)` from `runCatching`-based innertube calls is rethrown. Nothing in `di/lyrics` logs (a source-scan test fails on `Timber`, `Log.`, `println`, `System.out/err`, `printStackTrace`).
+- `:lyrics` imports only `app.aria.domain`, `app.aria.core` and its own package, and its `build.gradle.kts` depends on `:domain` and `:core` only (`LyricsModuleBoundaryTest`, in addition to `scripts/check-lyrics-imports.sh`).
+- `LyricsModule` provides both providers into a `Set<LyricsProvider>` and the unit test calls its functions directly (no Hilt runtime).
+
+- [ ] **Step 1: Fixtures and failing `:lyrics` tests.** Fixtures (invented text only; each contains the token `UNVERIFIED`, is far below 4,096 bytes and has no line over 300 characters, as `check-lyrics-fixtures.py` requires). `lrclib.synced.unverified.json`:
+
+```json
+{
+  "_status": "UNVERIFIED hand-written sample, not a capture",
+  "id": 1,
+  "trackName": "Synthetic Song",
+  "artistName": "Synthetic Artist",
+  "albumName": "Synthetic Album",
+  "duration": 180.4,
+  "instrumental": false,
+  "plainLyrics": "la la la\nna na na",
+  "syncedLyrics": "[00:01.00]la la la\n[00:03.50]na na na"
+}
+```
+
+`lrclib.plain.unverified.json`: the same object with `"id": 2`, `"syncedLyrics": null`. `lrclib.instrumental.unverified.json`: `"id": 3`, `"instrumental": true`, `"plainLyrics": null`, `"syncedLyrics": null`. `lrclib.empty.unverified.json`: `"id": 4`, `"instrumental": false`, `"plainLyrics": ""`, `"syncedLyrics": "   "`. (All four keep the `_status`, `trackName`, `artistName`, `albumName` and `duration` lines.)
+
+`ProviderSupportTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class ProviderSupportTest {
+    @Test fun withinThreeSecondsEitherWayMatches() {
+        assertEquals(DurationMatch.MATCH, ProviderSupport.durationMatch(180_000L, 180_000L))
+        assertEquals(DurationMatch.MATCH, ProviderSupport.durationMatch(180_000L, 183_000L))
+        assertEquals(DurationMatch.MATCH, ProviderSupport.durationMatch(180_000L, 177_000L))
+    }
+
+    @Test fun beyondThreeSecondsIsAMismatch() {
+        assertEquals(DurationMatch.MISMATCH, ProviderSupport.durationMatch(180_000L, 183_001L))
+        assertEquals(DurationMatch.MISMATCH, ProviderSupport.durationMatch(180_000L, 176_999L))
+        assertEquals(DurationMatch.MISMATCH, ProviderSupport.durationMatch(60_000L, 240_000L))
+    }
+
+    @Test fun anUnknownOrNonPositiveDurationCannotBeChecked() {
+        assertEquals(DurationMatch.UNVERIFIED, ProviderSupport.durationMatch(null, 180_000L))
+        assertEquals(DurationMatch.UNVERIFIED, ProviderSupport.durationMatch(180_000L, null))
+        assertEquals(DurationMatch.UNVERIFIED, ProviderSupport.durationMatch(null, null))
+        assertEquals(DurationMatch.UNVERIFIED, ProviderSupport.durationMatch(0L, 180_000L))
+        assertEquals(DurationMatch.UNVERIFIED, ProviderSupport.durationMatch(180_000L, -5L))
+    }
+
+    @Test fun secondsBecomeMillisecondsOnlyWhenSane() {
+        assertEquals(180_400L, ProviderSupport.secondsToMs(180.4))
+        assertEquals(0L, ProviderSupport.secondsToMs(0.0))
+        assertNull(ProviderSupport.secondsToMs(null))
+        assertNull(ProviderSupport.secondsToMs(-1.0))
+        assertNull(ProviderSupport.secondsToMs(Double.NaN))
+        assertNull(ProviderSupport.secondsToMs(Double.POSITIVE_INFINITY))
+        assertNull(ProviderSupport.secondsToMs(1.0e12))
+    }
+
+    @Test fun labelsAreCleanedAndBounded() {
+        assertEquals("Songx", ProviderSupport.label("  Song\u0000x \n"))
+        assertNull(ProviderSupport.label(null))
+        assertNull(ProviderSupport.label("   \u0007 "))
+        assertEquals(200, ProviderSupport.label("a".repeat(500))!!.length)
+    }
+}
+```
+
+`LrcLibProviderTest.kt` (every mapping branch; the first group uses `FakeLyricsHttp`, the second drives the real `OkLyricsHttp` over `FakeNetwork` so that the status-code, timeout, redirect and size-cap branches are the production ones; `runBlocking` there because OkHttp answers on its own threads):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricsPolicy
+import app.aria.domain.LyricsRequest
+import app.aria.domain.LyricsResult
+import app.aria.domain.SyncKind
+import app.aria.domain.TrackId
+import app.aria.lyrics.http.FakeLyricsHttp
+import app.aria.lyrics.http.FakeNetwork
+import app.aria.lyrics.http.HttpResult
+import app.aria.lyrics.http.OkLyricsHttp
+import app.aria.lyrics.http.Reply
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class LrcLibProviderTest {
+    private val request = LyricsRequest(TrackId.youtube("dQw4w9WgXcQ"), "Synthetic Song", listOf("Synthetic Artist", "Other Artist"), "Synthetic Album", 180_000L)
+
+    private fun fixture(name: String): String =
+        checkNotNull(javaClass.getResourceAsStream("/fixtures/$name")) { "missing fixture $name" }.use { it.readBytes().toString(Charsets.UTF_8) }
+
+    /** A small LRCLIB-shaped answer with invented text. UNVERIFIED shape. */
+    private fun body(synced: String? = null, plain: String? = null, instrumental: Boolean = false, duration: Double? = 180.0): String = buildJsonObject {
+        put("trackName", "Synthetic Song")
+        put("artistName", "Synthetic Artist")
+        put("instrumental", instrumental)
+        if (duration != null) put("duration", duration)
+        put("syncedLyrics", synced)
+        put("plainLyrics", plain)
+    }.toString()
+
+    private fun serving(text: String) = FakeLyricsHttp { HttpResult.Body(text) }
+    private suspend fun fetch(text: String, r: LyricsRequest = request) = LrcLibProvider(serving(text)).fetch(r)
+    private fun found(r: LyricsResult) = assertIs<LyricsResult.Found>(r).lyrics
+
+    // ---- found, instrumental, empty ----
+
+    @Test fun aSyncedAnswerIsFoundAsLineLyrics() = runTest {
+        val l = found(fetch(fixture("lrclib.synced.unverified.json")))
+        assertEquals(SyncKind.LINE, l.syncKind)
+        assertEquals(listOf("la la la", "na na na"), l.lines.map { it.text })
+        assertEquals(listOf(1_000L, 3_500L), l.lines.map { it.startMs })
+        assertEquals("la la la\nna na na", l.plain)
+        assertEquals("lrclib", l.providerId)
+        assertEquals("Synthetic Song", l.matchedTitle)
+        assertEquals("Synthetic Artist", l.matchedArtist)
+        assertEquals(180_400L, l.matchedDurationMs)
+        assertFalse(l.unverifiedMatch)
+        assertNull(l.translation)
+    }
+
+    @Test fun aPlainOnlyAnswerIsFoundAsPlainLyrics() = runTest {
+        val l = found(fetch(fixture("lrclib.plain.unverified.json")))
+        assertEquals(SyncKind.PLAIN, l.syncKind)
+        assertEquals(listOf("la la la", "na na na"), l.lines.map { it.text })
+        assertEquals("la la la\nna na na", l.plain)
+    }
+
+    @Test fun aSyncedFieldWithoutTimeTagsIsStillUsableAsPlain() = runTest {
+        val l = found(fetch(body(synced = "la la\nna na")))
+        assertEquals(SyncKind.PLAIN, l.syncKind)
+        assertEquals(listOf("la la", "na na"), l.lines.map { it.text })
+    }
+
+    @Test fun instrumentalAndEmptyAnswersAreNotFound() = runTest {
+        assertEquals(LyricsResult.NotFound, fetch(fixture("lrclib.instrumental.unverified.json")))
+        assertEquals(LyricsResult.NotFound, fetch(fixture("lrclib.empty.unverified.json")))
+        assertEquals(LyricsResult.NotFound, fetch(body(synced = "la", plain = "la", instrumental = true)))
+        assertEquals(LyricsResult.NotFound, fetch("{}"))
+        assertEquals(LyricsResult.NotFound, fetch("""{"syncedLyrics": 5, "plainLyrics": {"a": 1}}"""))
+    }
+
+    @Test fun anUnusableSyncedFieldFallsBackToPlainAndOtherwiseFails() = runTest {
+        val tooLong = "[00:01.00]" + "a".repeat(LyricsPolicy.MAX_LINE_CHARS + 1)
+        val l = found(fetch(body(synced = tooLong, plain = "la la")))
+        assertEquals(SyncKind.PLAIN, l.syncKind)
+        assertEquals(listOf("la la"), l.lines.map { it.text })
+        assertEquals(LyricsResult.Failed(FailureKind.MALFORMED), fetch(body(synced = tooLong)))
+    }
+
+    // ---- duration rule ----
+
+    @Test fun theDurationToleranceIsPlusOrMinusThreeSeconds() = runTest {
+        val sample = fixture("lrclib.synced.unverified.json")   // 180.4 s
+        assertIs<LyricsResult.Found>(fetch(sample, request.copy(durationMs = 183_400L)))
+        assertIs<LyricsResult.Found>(fetch(sample, request.copy(durationMs = 177_400L)))
+        assertEquals(LyricsResult.NotFound, fetch(sample, request.copy(durationMs = 183_401L)))
+        assertEquals(LyricsResult.NotFound, fetch(sample, request.copy(durationMs = 190_000L)))
+    }
+
+    @Test fun anUnknownDurationOnEitherSideMarksTheMatchUnverified() = runTest {
+        assertTrue(found(fetch(fixture("lrclib.synced.unverified.json"), request.copy(durationMs = null))).unverifiedMatch)
+        val noDuration = found(fetch(body(plain = "la", duration = null)))
+        assertTrue(noDuration.unverifiedMatch)
+        assertNull(noDuration.matchedDurationMs)
+    }
+
+    // ---- request shape (UNVERIFIED candidate) ----
+
+    @Test fun theRequestCarriesTitleArtistAlbumAndRoundedSecondsOnTheAllowedHost() = runTest {
+        val http = serving(body(plain = "la"))
+        LrcLibProvider(http).fetch(request.copy(durationMs = 180_600L))
+        val u = http.urls.single()
+        assertEquals("https", u.scheme)
+        assertEquals("lrclib.net", u.host)
+        assertEquals("/api/get", u.encodedPath)
+        assertEquals("Synthetic Song", u.queryParameter("track_name"))
+        assertEquals("Synthetic Artist", u.queryParameter("artist_name"))
+        assertEquals("Synthetic Album", u.queryParameter("album_name"))
+        assertEquals("181", u.queryParameter("duration"))
+        assertTrue(http.policies.single().allows(u))
+        assertEquals(setOf("lrclib.net"), http.policies.single().hosts)
+    }
+
+    @Test fun unknownAlbumAndDurationAreOmittedAndLongValuesBounded() = runTest {
+        val http = serving(body(plain = "la"))
+        LrcLibProvider(http).fetch(request.copy(title = "t".repeat(500), album = "  ", durationMs = null))
+        val u = http.urls.single()
+        assertEquals(setOf("track_name", "artist_name"), u.queryParameterNames)
+        assertEquals(200, u.queryParameter("track_name")!!.length)
+    }
+
+    @Test fun aBlankTitleOrArtistSendsNothing() = runTest {
+        val http = serving(body(plain = "la"))
+        assertEquals(LyricsResult.NotFound, LrcLibProvider(http).fetch(request.copy(title = "  ")))
+        assertEquals(LyricsResult.NotFound, LrcLibProvider(http).fetch(request.copy(artists = emptyList())))
+        assertEquals(LyricsResult.NotFound, LrcLibProvider(http).fetch(request.copy(artists = listOf("\u0000"))))
+        assertTrue(http.urls.isEmpty())
+    }
+
+    // ---- malformed bodies and pass-through of client results ----
+
+    @Test fun bodiesThatAreNotAJsonObjectAreMalformed() = runTest {
+        for (text in listOf("{not json", "[1, 2]", "\"x\"", "", "null", "<html>")) {
+            assertEquals(LyricsResult.Failed(FailureKind.MALFORMED), fetch(text), text)
+        }
+    }
+
+    @Test fun clientResultsAreMappedOneToOne() = runTest {
+        assertEquals(LyricsResult.NotFound, LrcLibProvider(FakeLyricsHttp { HttpResult.NotFound }).fetch(request))
+        for (kind in FailureKind.entries) {
+            assertEquals(LyricsResult.Failed(kind), LrcLibProvider(FakeLyricsHttp { HttpResult.Failed(kind) }).fetch(request), "$kind")
+        }
+    }
+
+    @Test fun cancellationIsRethrownNotReturned() = runTest {
+        val provider = LrcLibProvider(FakeLyricsHttp { throw CancellationException("cancelled") })
+        assertFailsWith<CancellationException> { provider.fetch(request) }
+    }
+
+    @Test fun theProviderIdentifiesItselfAndDoesNotMatchByTrackId() {
+        val p = LrcLibProvider(serving("{}"))
+        assertEquals("lrclib", p.id)
+        assertFalse(p.matchesByTrackId)
+    }
+
+    // ---- the production client underneath: status codes, timeouts, redirects, size cap ----
+
+    private class Answer(private val reply: Reply) : Interceptor {
+        override fun intercept(chain: Interceptor.Chain) = FakeNetwork(mapOf(chain.request().url.toString() to reply)).intercept(chain)
+    }
+
+    private fun real(interceptor: Interceptor) = LrcLibProvider(OkLyricsHttp(OkHttpClient.Builder().addInterceptor(interceptor).build()))
+    private fun answer(reply: Reply) = runBlocking { real(Answer(reply)).fetch(request) }
+
+    @Test fun http404IsNotFound() {
+        for (code in listOf(404, 410, 204)) assertEquals(LyricsResult.NotFound, answer(Reply.Ok("", code)), "$code")
+    }
+
+    @Test fun http429AndServerErrorsAreFailures() {
+        for (code in listOf(429, 500, 502, 503)) assertEquals(LyricsResult.Failed(FailureKind.HTTP), answer(Reply.Ok("x", code)), "$code")
+    }
+
+    @Test fun aTimeoutAndNoNetworkAreFailuresOfTheirOwnKind() {
+        val timeout = Interceptor { throw SocketTimeoutException("timeout") }
+        val offline = Interceptor { throw UnknownHostException("lrclib.net") }
+        assertEquals(LyricsResult.Failed(FailureKind.TIMEOUT), runBlocking { real(timeout).fetch(request) })
+        assertEquals(LyricsResult.Failed(FailureKind.OFFLINE), runBlocking { real(offline).fetch(request) })
+    }
+
+    @Test fun aRedirectOffTheAllowListIsBlocked() {
+        assertEquals(LyricsResult.Failed(FailureKind.BLOCKED), answer(Reply.Redirect("https://evil.example/x")))
+    }
+
+    @Test fun aBodyOverTheSizeCapIsTooLargeBeforeAnyParsing() {
+        val cap = LyricsPolicy.MAX_BODY_BYTES.toLong()
+        assertEquals(LyricsResult.Failed(FailureKind.TOO_LARGE), answer(Reply.Streamed(cap + 1)))
+        assertEquals(LyricsResult.Failed(FailureKind.TOO_LARGE), answer(Reply.Declared(cap + 1)))
+    }
+
+    @Test fun aGoodBodyThroughTheRealClientIsFound() {
+        val l = found(answer(Reply.Ok(fixture("lrclib.synced.unverified.json"))))
+        assertEquals(SyncKind.LINE, l.syncKind)
+    }
+}
+```
+
+`LyricsProviderFactoryTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import app.aria.domain.LyricsProviderIds
+import app.aria.lyrics.http.FakeLyricsHttp
+import app.aria.lyrics.http.HttpResult
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class LyricsProviderFactoryTest {
+    @Test fun theFactoryBuildsTheLrcLibAdapter() {
+        assertEquals(LyricsProviderIds.LRCLIB, LyricsProviderFactory(FakeLyricsHttp { HttpResult.NotFound }).lrcLib().id)
+    }
+
+    @Test fun theDefaultFactoryNeedsNoNetworkToBeBuilt() {
+        assertEquals(LyricsProviderIds.LRCLIB, LyricsProviderFactory.create().lrcLib().id)
+    }
+}
+```
+
+`LyricsModuleBoundaryTest.kt` (the module directory is the test working directory under Gradle; the test fails loudly if it is not). The names are assembled from parts so this file does not contain the strings `scripts/check-lyrics-imports.sh` greps for:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LyricsModuleBoundaryTest {
+    private val root = "app.aria."
+    private val forbidden = listOf("data", "innertube", "playback", "music", "designsystem")
+    private val allowed = listOf("domain", "core", "lyrics")
+
+    private fun violations(source: String): List<String> {
+        val imports = Regex("""^\s*import\s+(app\.aria\.[\w.]+)""", RegexOption.MULTILINE).findAll(source).map { it.groupValues[1] }
+        val badImports = imports.filter { imp -> allowed.none { imp.startsWith("$root$it.") } }.toList()
+        val badMentions = forbidden.filter { Regex(Regex.escape("$root$it") + """\b""").containsMatchIn(source) }.map { "$root$it" }
+        return (badImports + badMentions).distinct()
+    }
+
+    private fun kotlinFiles(dir: String) = File(dir).walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+
+    @Test fun noSourceFileReachesOutsideDomainCoreAndItself() {
+        val files = kotlinFiles("src/main/kotlin") + kotlinFiles("src/test/kotlin")
+        assertTrue(files.size > 10, "run from the :lyrics module directory; found ${files.size} files")
+        val bad = files.associate { it.path to violations(it.readText()) }.filterValues { it.isNotEmpty() }
+        assertEquals(emptyMap(), bad)
+    }
+
+    @Test fun theBuildFileDependsOnNothingButDomainAndCore() {
+        val text = File("build.gradle.kts").readText()
+        assertTrue("project(\":domain\")" in text)
+        for (m in forbidden + "app") assertTrue("project(\":$m\")" !in text, m)
+    }
+
+    @Test fun theCheckerItselfCatchesViolationsAndAllowsTheRest() {
+        val bad = violations("import ${root}innertube.YouTube\nimport ${root}domain.TrackId\n")
+        assertTrue(bad.any { it.startsWith("${root}innertube") }, "$bad")
+        assertEquals(emptyList(), violations("import ${root}domain.TrackId\nimport ${root}core.Foo\nimport ${root}lyrics.parse.LyricsParsers\n"))
+        assertTrue(violations("val x = \"${root}data.Thing\"").isNotEmpty())
+    }
+}
+```
+
+- [ ] **Step 2:** Push; `:lyrics:test` fails to compile (`LrcLibProvider`, `ProviderSupport`, `DurationMatch`, `LyricsProviderFactory` unresolved). Expected: FAIL.
+- [ ] **Step 3: Implement `:lyrics`.** `ProviderSupport.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import app.aria.domain.LyricsPolicy
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import kotlin.math.abs
+
+/** Result of comparing the track's duration with the one a provider reports (spec, stress decision 2). */
+internal enum class DurationMatch { MATCH, UNVERIFIED, MISMATCH }
+
+internal object ProviderSupport {
+    const val MAX_LABEL_CHARS = 200
+
+    /** Both known and positive: within +-[LyricsPolicy.DURATION_TOLERANCE_MS] (inclusive) is a match, anything else a mismatch. Otherwise it cannot be checked. */
+    fun durationMatch(trackMs: Long?, providerMs: Long?): DurationMatch = when {
+        trackMs == null || providerMs == null || trackMs <= 0L || providerMs <= 0L -> DurationMatch.UNVERIFIED
+        abs(trackMs - providerMs) <= LyricsPolicy.DURATION_TOLERANCE_MS -> DurationMatch.MATCH
+        else -> DurationMatch.MISMATCH
+    }
+
+    /** Seconds as a provider reports them (possibly fractional), as milliseconds; null for anything not finite, negative or implausibly large (over about 11 days). */
+    fun secondsToMs(seconds: Double?): Long? =
+        seconds?.takeIf { it.isFinite() && it in 0.0..1.0e6 }?.let { Math.round(it * 1_000.0) }
+
+    /** Provider-supplied or track text that is sent or displayed as a short label: control characters removed, trimmed, bounded; null when nothing is left. */
+    fun label(s: String?): String? =
+        s?.filterNot { it.isISOControl() }?.trim()?.take(MAX_LABEL_CHARS)?.takeIf { it.isNotEmpty() }
+}
+
+/** A string field, only when the JSON value really is a string (a number, object or null gives null). */
+internal fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+internal fun JsonObject.number(key: String): Double? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull
+
+internal fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
+```
+
+`LrcLibProvider.kt` (**UNVERIFIED**: the path and the field names are the candidates in `ProviderEndpoints.kt` and `docs/providers/lrclib.md`; the capture decides):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import app.aria.domain.FailureKind
+import app.aria.domain.Lyrics
+import app.aria.domain.LyricsProvider
+import app.aria.domain.LyricsProviderIds
+import app.aria.domain.LyricsRequest
+import app.aria.domain.LyricsResult
+import app.aria.domain.SyncKind
+import app.aria.lyrics.http.HostPolicy
+import app.aria.lyrics.http.HttpResult
+import app.aria.lyrics.http.LrcLibEndpoint
+import app.aria.lyrics.http.LyricsHttpClient
+import app.aria.lyrics.http.LyricsUrls
+import app.aria.lyrics.parse.LyricsParsers
+import app.aria.lyrics.parse.ParseResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * LRCLIB: one GET by title, primary artist, album and whole-second duration. UNVERIFIED candidate shape (see docs/providers/lrclib.md);
+ * the host and path live in ProviderEndpoints.kt. Nothing here logs: not the URL, not the title, not the text.
+ */
+internal class LrcLibProvider(
+    private val http: LyricsHttpClient,
+    private val hosts: HostPolicy = HostPolicy(setOf(LrcLibEndpoint.HOST)),
+) : LyricsProvider {
+    override val id: String = LyricsProviderIds.LRCLIB
+
+    override suspend fun fetch(request: LyricsRequest): LyricsResult {
+        val title = ProviderSupport.label(request.title) ?: return LyricsResult.NotFound
+        val artist = ProviderSupport.label(request.primaryArtist) ?: return LyricsResult.NotFound
+        val url = LyricsUrls.build(
+            LrcLibEndpoint.HOST, LrcLibEndpoint.GET_PATH,
+            listOf(
+                "track_name" to title,
+                "artist_name" to artist,
+                "album_name" to ProviderSupport.label(request.album),
+                "duration" to request.durationSeconds?.takeIf { it > 0L }?.toString(),
+            ),
+        )
+        return when (val r = http.get(url, hosts)) {
+            HttpResult.NotFound -> LyricsResult.NotFound
+            is HttpResult.Failed -> LyricsResult.Failed(r.kind)
+            is HttpResult.Body -> try {
+                map(r.text, request)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                LyricsResult.Failed(FailureKind.MALFORMED)      // includes SerializationException from the JSON reader
+            }
+        }
+    }
+
+    private fun map(text: String, request: LyricsRequest): LyricsResult {
+        val obj = Json.parseToJsonElement(text) as? JsonObject ?: return LyricsResult.Failed(FailureKind.MALFORMED)
+        if (obj.bool("instrumental") == true) return LyricsResult.NotFound
+        val providerMs = ProviderSupport.secondsToMs(obj.number("duration"))
+        val match = ProviderSupport.durationMatch(request.durationMs, providerMs)
+        if (match == DurationMatch.MISMATCH) return LyricsResult.NotFound
+        val synced = obj.string("syncedLyrics")?.takeIf { it.isNotBlank() }
+        val plain = obj.string("plainLyrics")?.takeIf { it.isNotBlank() }
+        if (synced == null && plain == null) return LyricsResult.NotFound
+        var firstBad: FailureKind? = null
+        val attempts = listOf<() -> ParseResult?>(
+            { synced?.let { LyricsParsers.parse(it, request.durationMs) } },
+            // PLAIN is read by the plain-text parser behind the facade; the field holds no time tags.
+            { plain?.let { LyricsParsers.fromStored(SyncKind.PLAIN, it, request.durationMs) } },
+        )
+        for (attempt in attempts) {
+            when (val r = attempt()) {
+                is ParseResult.Ok -> if (r.lines.isNotEmpty()) {
+                    return LyricsResult.Found(
+                        Lyrics(
+                            syncKind = r.kind,
+                            lines = r.lines,
+                            plain = LyricsParsers.plainText(r.lines),
+                            translation = null,
+                            providerId = id,
+                            matchedTitle = ProviderSupport.label(obj.string("trackName")),
+                            matchedArtist = ProviderSupport.label(obj.string("artistName")),
+                            matchedDurationMs = providerMs,
+                            unverifiedMatch = match == DurationMatch.UNVERIFIED,
+                        ),
+                    )
+                }
+                is ParseResult.Bad -> if (firstBad == null) firstBad = r.reason
+                null -> Unit
+            }
+        }
+        return firstBad?.let { LyricsResult.Failed(it) } ?: LyricsResult.NotFound
+    }
+}
+```
+
+`LyricsProviderFactory.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.lyrics.provider
+
+import app.aria.domain.LyricsProvider
+import app.aria.lyrics.http.LyricsHttpClient
+import app.aria.lyrics.http.OkLyricsHttp
+
+/** The only public door to the adapters: the adapters, the client and every OkHttp type stay internal to `:lyrics`. One client is shared by all adapters. */
+class LyricsProviderFactory internal constructor(private val http: LyricsHttpClient) {
+    fun lrcLib(): LyricsProvider = LrcLibProvider(http)
+
+    companion object {
+        fun create(): LyricsProviderFactory = LyricsProviderFactory(OkLyricsHttp())
+    }
+}
+```
+
+`CAPTURE.md` (append; the capture script of the File Structure is not part of this task): `## LRCLIB` "Not captured yet, so every `lrclib.*.unverified.json` is a hand-written guess. The maintainer sends one request per case with `curl -sS -i 'https://lrclib.net/api/get?track_name=<title>&artist_name=<artist>&album_name=<album>&duration=<seconds>'` (cases: a synced hit, a plain-only hit, an instrumental hit, a 404). Confirm: the status codes (200 found, 404 none), the parameter names, whether `album_name` and `duration` may be left out, and the field names and types `trackName`, `artistName`, `albumName`, `duration` (seconds, number), `instrumental`, `plainLyrics`, `syncedLyrics`. Save outside the repository, replace every lyric string with invented text such as `la la`, add `\"_status\": \"REDACTED capture\"`, commit as `lrclib.<case>.captured.json`, add `providers.lrclib` to `manifest.json` and delete the matching `*.unverified.json`. If a name or path differs, fix `LrcLibProvider` and `ProviderEndpoints.kt` in the same commit."
+- [ ] **Step 4: Failing `:app` tests.** `YouTubeMusicLyricsProviderTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di.lyrics
+
+import app.aria.domain.FailureKind
+import app.aria.domain.LyricsPolicy
+import app.aria.domain.LyricsRequest
+import app.aria.domain.LyricsResult
+import app.aria.domain.SyncKind
+import app.aria.domain.TrackId
+import app.aria.domain.TrackSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class YouTubeMusicLyricsProviderTest {
+    private val request = LyricsRequest(TrackId.youtube("dQw4w9WgXcQ"), "Synthetic Song", listOf("Synthetic Artist"), null, 180_000L)
+
+    private class FakeBridge(private val answer: suspend (String) -> Result<YouTubeLyricsPayload>) : YouTubeLyricsBridge {
+        val ids = mutableListOf<String>()
+        override suspend fun fetch(videoId: String): Result<YouTubeLyricsPayload> { ids += videoId; return answer(videoId) }
+    }
+
+    private fun bridge(timed: String? = null, plain: String? = null) = FakeBridge { Result.success(YouTubeLyricsPayload(timed, plain)) }
+    private fun failing(e: Throwable) = FakeBridge { Result.failure(e) }
+    private fun found(r: LyricsResult) = assertIs<LyricsResult.Found>(r).lyrics
+
+    private class FakeTimeoutException : IOException("t")
+
+    @Test fun timedLyricsAreFoundAsLineLyricsTrustedByVideoId() = runTest {
+        val b = bridge(timed = "[00:01.00]la la la\n[00:03.50]na na na")
+        val p = YouTubeMusicLyricsProvider(b)
+        val l = found(p.fetch(request))
+        assertEquals(SyncKind.LINE, l.syncKind)
+        assertEquals(listOf("la la la", "na na na"), l.lines.map { it.text })
+        assertEquals(listOf(1_000L, 3_500L), l.lines.map { it.startMs })
+        assertEquals("youtube-music", l.providerId)
+        assertFalse(l.unverifiedMatch)
+        assertNull(l.translation)
+        assertTrue(p.matchesByTrackId)
+        assertEquals("youtube-music", p.id)
+        assertEquals(listOf("dQw4w9WgXcQ"), b.ids)
+        assertFalse(found(p.fetch(request.copy(durationMs = null))).unverifiedMatch)
+    }
+
+    @Test fun plainLyricsAreFoundAsPlain() = runTest {
+        val l = found(YouTubeMusicLyricsProvider(bridge(plain = "la la\nna na")).fetch(request))
+        assertEquals(SyncKind.PLAIN, l.syncKind)
+        assertEquals("la la\nna na", l.plain)
+    }
+
+    @Test fun wordTagsAreDroppedToLineSync() = runTest {
+        val l = found(YouTubeMusicLyricsProvider(bridge(timed = "[00:01.00]<00:01.00>la <00:01.40>la<00:01.80>")).fetch(request))
+        assertEquals(SyncKind.LINE, l.syncKind)
+        assertEquals("la la", l.lines.single().text)
+        assertTrue(l.lines.single().words.isEmpty())
+    }
+
+    @Test fun noLyricsIsNotFound() = runTest {
+        assertEquals(LyricsResult.NotFound, YouTubeMusicLyricsProvider(bridge()).fetch(request))
+        assertEquals(LyricsResult.NotFound, YouTubeMusicLyricsProvider(bridge(timed = "  ", plain = "\n")).fetch(request))
+    }
+
+    @Test fun otherTrackSourcesNeverReachTheBridge() = runTest {
+        val b = bridge(timed = "[00:01.00]la")
+        assertEquals(LyricsResult.NotFound, YouTubeMusicLyricsProvider(b).fetch(request.copy(trackId = TrackId.of(TrackSource.LOCAL, "abc"))))
+        assertTrue(b.ids.isEmpty())
+    }
+
+    @Test fun failuresAreMappedToKindsAndNeverToNotFound() = runTest {
+        assertEquals(LyricsResult.Failed(FailureKind.OFFLINE), YouTubeMusicLyricsProvider(failing(UnknownHostException())).fetch(request))
+        assertEquals(LyricsResult.Failed(FailureKind.TIMEOUT), YouTubeMusicLyricsProvider(failing(SocketTimeoutException())).fetch(request))
+        assertEquals(LyricsResult.Failed(FailureKind.TIMEOUT), YouTubeMusicLyricsProvider(failing(FakeTimeoutException())).fetch(request))
+        assertEquals(LyricsResult.Failed(FailureKind.UNKNOWN), YouTubeMusicLyricsProvider(failing(IllegalStateException("x"))).fetch(request))
+        assertEquals(LyricsResult.Failed(FailureKind.UNKNOWN), YouTubeMusicLyricsProvider(FakeBridge { throw IllegalStateException("x") }).fetch(request))
+    }
+
+    @Test fun anUnusableTimedBodyFallsBackToPlainOtherwiseFails() = runTest {
+        val tooLong = "[00:01.00]" + "a".repeat(LyricsPolicy.MAX_LINE_CHARS + 1)
+        val l = found(YouTubeMusicLyricsProvider(bridge(timed = tooLong, plain = "la")).fetch(request))
+        assertEquals(SyncKind.PLAIN, l.syncKind)
+        assertEquals(LyricsResult.Failed(FailureKind.MALFORMED), YouTubeMusicLyricsProvider(bridge(timed = tooLong)).fetch(request))
+    }
+
+    @Test fun anOversizeBodyIsTooLarge() = runTest {
+        val huge = "[00:01.00]" + "a".repeat(LyricsPolicy.MAX_BODY_BYTES)
+        assertEquals(LyricsResult.Failed(FailureKind.TOO_LARGE), YouTubeMusicLyricsProvider(bridge(timed = huge)).fetch(request))
+    }
+
+    @Test fun cancellationIsRethrownWhetherThrownOrCarriedInAResult() = runTest {
+        assertFailsWith<CancellationException> { YouTubeMusicLyricsProvider(failing(CancellationException("c"))).fetch(request) }
+        assertFailsWith<CancellationException> { YouTubeMusicLyricsProvider(FakeBridge { throw CancellationException("c") }).fetch(request) }
+    }
+}
+```
+
+`InnerTubeLyricsBridgeTest.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di.lyrics
+
+import app.aria.innertube.models.BrowseEndpoint
+import app.aria.innertube.models.WatchEndpoint
+import app.aria.innertube.pages.NextResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import java.io.IOException
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
+
+class InnerTubeLyricsBridgeTest {
+    private val lyricsTab = BrowseEndpoint(browseId = "MPLYt_synthetic")
+    private fun next(endpoint: BrowseEndpoint?) =
+        NextResult(items = emptyList(), lyricsEndpoint = endpoint, continuation = null, endpoint = WatchEndpoint(videoId = "dQw4w9WgXcQ"))
+
+    private class Calls {
+        var next = 0; var timed = 0; var plain = 0
+        var watch: WatchEndpoint? = null; var browse: BrowseEndpoint? = null
+    }
+
+    private fun bridge(
+        calls: Calls,
+        n: Result<NextResult>,
+        t: Result<String?> = Result.success(null),
+        p: Result<String?> = Result.success(null),
+    ) = InnerTubeLyricsBridge(
+        next = { calls.next++; calls.watch = it; n },
+        timedLyrics = { calls.timed++; calls.browse = it; t },
+        lyrics = { calls.plain++; p },
+    )
+
+    @Test fun timedLyricsAreReturnedWithoutAskingForPlain() = runTest {
+        val c = Calls()
+        val r = bridge(c, Result.success(next(lyricsTab)), t = Result.success("[00:01.00]la")).fetch("dQw4w9WgXcQ").getOrThrow()
+        assertEquals(YouTubeLyricsPayload("[00:01.00]la", null), r)
+        assertEquals("dQw4w9WgXcQ", c.watch?.videoId)
+        assertSame(lyricsTab, c.browse)
+        assertEquals(listOf(1, 1, 0), listOf(c.next, c.timed, c.plain))
+    }
+
+    @Test fun plainLyricsAreTheFallbackWhenThereAreNoTimedOnes() = runTest {
+        val c = Calls()
+        val r = bridge(c, Result.success(next(lyricsTab)), t = Result.success("  "), p = Result.success("la la")).fetch("dQw4w9WgXcQ").getOrThrow()
+        assertEquals(YouTubeLyricsPayload(null, "la la"), r)
+        assertEquals(listOf(1, 1, 1), listOf(c.next, c.timed, c.plain))
+    }
+
+    @Test fun aTrackWithoutALyricsTabHasNoLyricsAndMakesNoFurtherCalls() = runTest {
+        val c = Calls()
+        assertEquals(YouTubeLyricsPayload(null, null), bridge(c, Result.success(next(null))).fetch("dQw4w9WgXcQ").getOrThrow())
+        assertEquals(listOf(1, 0, 0), listOf(c.next, c.timed, c.plain))
+    }
+
+    @Test fun bothEmptyIsAnEmptyPayloadNotAFailure() = runTest {
+        assertEquals(YouTubeLyricsPayload(null, null), bridge(Calls(), Result.success(next(lyricsTab))).fetch("dQw4w9WgXcQ").getOrThrow())
+    }
+
+    @Test fun aFailureIsReportedSoThatItIsNotCachedAsNoLyrics() = runTest {
+        val boom = IOException("x")
+        assertSame(boom, bridge(Calls(), Result.failure(boom)).fetch("dQw4w9WgXcQ").exceptionOrNull())
+        assertSame(boom, bridge(Calls(), Result.success(next(lyricsTab)), t = Result.failure(boom)).fetch("dQw4w9WgXcQ").exceptionOrNull())
+        assertSame(boom, bridge(Calls(), Result.success(next(lyricsTab)), p = Result.failure(boom)).fetch("dQw4w9WgXcQ").exceptionOrNull())
+    }
+
+    @Test fun aFailedTimedCallStillLetsPlainLyricsThrough() = runTest {
+        val r = bridge(Calls(), Result.success(next(lyricsTab)), t = Result.failure(IOException("x")), p = Result.success("la")).fetch("dQw4w9WgXcQ")
+        assertEquals(YouTubeLyricsPayload(null, "la"), r.getOrThrow())
+    }
+
+    @Test fun cancellationInsideAnInnertubeResultIsRethrown() = runTest {
+        val c = CancellationException("c")
+        assertFailsWith<CancellationException> { bridge(Calls(), Result.failure(c)).fetch("dQw4w9WgXcQ") }
+        assertFailsWith<CancellationException> { bridge(Calls(), Result.success(next(lyricsTab)), t = Result.failure(c)).fetch("dQw4w9WgXcQ") }
+        assertFailsWith<CancellationException> { bridge(Calls(), Result.success(next(lyricsTab)), p = Result.failure(c)).fetch("dQw4w9WgXcQ") }
+    }
+}
+```
+
+`YouTubeLyricsSourceHygieneTest.kt` (the module directory is the working directory of an Android module's unit tests; the test fails loudly if the folder is not found):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di.lyrics
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class YouTubeLyricsSourceHygieneTest {
+    private val banned = Regex("""\bTimber\b|\bLog\.|println\(|System\.(out|err)|printStackTrace|java\.util\.logging""")
+
+    @Test fun theLyricsAdaptersNeverLog() {
+        val files = File("src/main/kotlin/app/aria/music/di/lyrics").listFiles { f -> f.extension == "kt" }.orEmpty().toList()
+        assertTrue(files.size >= 2, "run from the :app module directory; found ${files.size} files")
+        val hits = files.associate { it.name to banned.findAll(it.readText()).map { m -> m.value }.toList() }.filterValues { it.isNotEmpty() }
+        assertEquals(emptyMap(), hits)
+    }
+}
+```
+
+`LyricsModuleTest.kt` (calls the `@Provides` functions directly):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di
+
+import app.aria.domain.LyricsProviderIds
+import app.aria.music.di.lyrics.YouTubeLyricsBridge
+import app.aria.music.di.lyrics.YouTubeLyricsPayload
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+class LyricsModuleTest {
+    private val noBridge = object : YouTubeLyricsBridge {
+        override suspend fun fetch(videoId: String): Result<YouTubeLyricsPayload> = Result.success(YouTubeLyricsPayload(null, null))
+    }
+
+    @Test fun bothFirstBuildProvidersAreProvidedUnderTheirIds() {
+        val providers = listOf(LyricsModule.lrcLib(LyricsModule.providerFactory()), LyricsModule.youTubeMusic(noBridge))
+        val ids = providers.map { it.id }
+        assertTrue(ids.containsAll(LyricsProviderIds.DEFAULT_ENABLED), "$ids")
+        assertEquals(ids.size, ids.toSet().size)
+        assertTrue(ids.all { it in LyricsProviderIds.DEFAULT_ORDER })
+        assertEquals(setOf(LyricsProviderIds.YOUTUBE_MUSIC), providers.filter { it.matchesByTrackId }.map { it.id }.toSet())
+    }
+
+    @Test fun theDefaultBridgeIsTheInnerTubeOne() {
+        assertEquals("InnerTubeLyricsBridge", LyricsModule.youTubeLyricsBridge()::class.simpleName)
+    }
+}
+```
+- [ ] **Step 5: Implement `:app`.** `app/src/main/kotlin/app/aria/music/di/lyrics/YouTubeLyricsBridge.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di.lyrics
+
+import app.aria.innertube.YouTube
+import app.aria.innertube.models.BrowseEndpoint
+import app.aria.innertube.models.WatchEndpoint
+import app.aria.innertube.pages.NextResult
+import kotlinx.coroutines.CancellationException
+
+/** What YouTube Music gave for one video: LRC text with one `[mm:ss.xx]` tag per line, or plain text, or neither (both null). */
+data class YouTubeLyricsPayload(val timedLrc: String?, val plainText: String?)
+
+/** The only thing `YouTubeMusicLyricsProvider` knows about InnerTube. A failure is a failed [Result]; "no lyrics" is a payload with both fields null. */
+interface YouTubeLyricsBridge {
+    suspend fun fetch(videoId: String): Result<YouTubeLyricsPayload>
+}
+
+/**
+ * `YouTube.next` finds the lyrics tab of the video, `YouTube.timedLyrics` reads it with cue times, `YouTube.lyrics` is the plain fallback. The video id
+ * is sent only to those requests (same endpoint family as playback and radio, see docs/providers/youtube-music.md) and is never logged.
+ */
+class InnerTubeLyricsBridge(
+    private val next: suspend (WatchEndpoint) -> Result<NextResult> = { YouTube.next(it) },
+    private val timedLyrics: suspend (BrowseEndpoint) -> Result<String?> = { YouTube.timedLyrics(it) },
+    private val lyrics: suspend (BrowseEndpoint) -> Result<String?> = { YouTube.lyrics(it) },
+) : YouTubeLyricsBridge {
+    override suspend fun fetch(videoId: String): Result<YouTubeLyricsPayload> {
+        val nextResult = next(WatchEndpoint(videoId = videoId)).rethrowCancellation()
+        val endpoint = nextResult.getOrElse { return Result.failure(it) }.lyricsEndpoint
+            ?: return Result.success(YouTubeLyricsPayload(null, null))
+        val timed = timedLyrics(endpoint).rethrowCancellation()
+        val timedText = timed.getOrNull()?.takeIf { it.isNotBlank() }
+        if (timedText != null) return Result.success(YouTubeLyricsPayload(timedText, null))
+        val plain = lyrics(endpoint).rethrowCancellation()
+        val plainText = plain.getOrNull()?.takeIf { it.isNotBlank() }
+        if (plainText != null) return Result.success(YouTubeLyricsPayload(null, plainText))
+        // Nothing found. If a call failed this is an error, not "no lyrics": the repository must not cache it as NotFound.
+        val failure = timed.exceptionOrNull() ?: plain.exceptionOrNull()
+        return if (failure != null) Result.failure(failure) else Result.success(YouTubeLyricsPayload(null, null))
+    }
+
+    /** The innertube calls use `runCatching`, which turns a cancellation into a failed Result; cancellation must keep propagating. */
+    private fun <T> Result<T>.rethrowCancellation(): Result<T> {
+        val e = exceptionOrNull()
+        if (e is CancellationException) throw e
+        return this
+    }
+}
+```
+
+`YouTubeMusicLyricsProvider.kt`:
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di.lyrics
+
+import app.aria.domain.FailureKind
+import app.aria.domain.Lyrics
+import app.aria.domain.LyricsProvider
+import app.aria.domain.LyricsProviderIds
+import app.aria.domain.LyricsRequest
+import app.aria.domain.LyricsResult
+import app.aria.domain.SyncKind
+import app.aria.domain.TrackSource
+import app.aria.lyrics.parse.LyricsParsers
+import app.aria.lyrics.parse.ParseResult
+import kotlinx.coroutines.CancellationException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+
+/**
+ * YouTube Music lyrics for a YouTube track, matched by the video id itself (so no duration check and `unverifiedMatch` stays false). LINE (LRC) or
+ * PLAIN only. Lives in `:app` so that `:lyrics` never imports `:innertube`. Nothing here logs: not the id, not a URL, not the text.
+ */
+class YouTubeMusicLyricsProvider(private val bridge: YouTubeLyricsBridge) : LyricsProvider {
+    override val id: String = LyricsProviderIds.YOUTUBE_MUSIC
+    override val matchesByTrackId: Boolean = true
+
+    override suspend fun fetch(request: LyricsRequest): LyricsResult {
+        if (request.trackId.source != TrackSource.YOUTUBE) return LyricsResult.NotFound
+        val payload = try {
+            bridge.fetch(request.trackId.value).getOrThrow()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return LyricsResult.Failed(failureKindOf(e))
+        }
+        return map(payload, request.durationMs)
+    }
+
+    private fun map(payload: YouTubeLyricsPayload, durationMs: Long?): LyricsResult {
+        val timed = payload.timedLrc?.takeIf { it.isNotBlank() }
+        val plain = payload.plainText?.takeIf { it.isNotBlank() }
+        if (timed == null && plain == null) return LyricsResult.NotFound
+        var firstBad: FailureKind? = null
+        val attempts = listOf<() -> ParseResult?>(
+            { timed?.let { lineOnly(LyricsParsers.parse(it, durationMs)) } },
+            { plain?.let { LyricsParsers.fromStored(SyncKind.PLAIN, it, durationMs) } },
+        )
+        for (attempt in attempts) {
+            when (val r = attempt()) {
+                is ParseResult.Ok -> if (r.lines.isNotEmpty()) {
+                    return LyricsResult.Found(
+                        Lyrics(syncKind = r.kind, lines = r.lines, plain = LyricsParsers.plainText(r.lines), translation = null, providerId = id),
+                    )
+                }
+                is ParseResult.Bad -> if (firstBad == null) firstBad = r.reason
+                null -> Unit
+            }
+        }
+        return firstBad?.let { LyricsResult.Failed(it) } ?: LyricsResult.NotFound
+    }
+
+    /** This provider never promises word sync: word tags, if the parser found any, are dropped to line sync. */
+    private fun lineOnly(r: ParseResult): ParseResult =
+        if (r is ParseResult.Ok && r.kind == SyncKind.WORD) ParseResult.Ok(SyncKind.LINE, r.lines.map { it.copy(words = emptyList()) }) else r
+}
+
+/** By type where the JDK has one; by class name for the HTTP client's own timeout types, which `:app` does not compile against. */
+internal fun failureKindOf(e: Throwable): FailureKind = when {
+    e is InterruptedIOException || e.javaClass.simpleName.contains("Timeout", ignoreCase = true) -> FailureKind.TIMEOUT
+    e is UnknownHostException || e is ConnectException || e is NoRouteToHostException -> FailureKind.OFFLINE
+    else -> FailureKind.UNKNOWN
+}
+```
+
+`app/src/main/kotlin/app/aria/music/di/LyricsModule.kt` (the one place in `:app` that may name `app.aria.lyrics`, as `check-screen-imports.sh` allows `di/`):
+
+```kotlin
+// SPDX-License-Identifier: GPL-3.0-only
+package app.aria.music.di
+
+import app.aria.domain.LyricsProvider
+import app.aria.lyrics.provider.LyricsProviderFactory
+import app.aria.music.di.lyrics.InnerTubeLyricsBridge
+import app.aria.music.di.lyrics.YouTubeLyricsBridge
+import app.aria.music.di.lyrics.YouTubeMusicLyricsProvider
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
+import dagger.multibindings.IntoSet
+import javax.inject.Singleton
+
+@Module
+@InstallIn(SingletonComponent::class)
+object LyricsModule {
+    @Provides @Singleton fun providerFactory(): LyricsProviderFactory = LyricsProviderFactory.create()
+    @Provides @Singleton fun youTubeLyricsBridge(): YouTubeLyricsBridge = InnerTubeLyricsBridge()
+
+    // Which of these run, and in what order, is the user's setting (LyricsSettings); the repository picks them from this set by id.
+    @Provides @Singleton @IntoSet fun lrcLib(f: LyricsProviderFactory): LyricsProvider = f.lrcLib()
+    @Provides @Singleton @IntoSet fun youTubeMusic(b: YouTubeLyricsBridge): LyricsProvider = YouTubeMusicLyricsProvider(b)
+}
+```
+- [ ] **Step 6: Records.** `docs/providers/lrclib.md`: append the bullet `- Request shape: **UNVERIFIED, to be confirmed from the maintainer-run capture** (the LRCLIB documentation is not in this repository). \`GET https://lrclib.net/api/get\` with the query parameters \`track_name\`, \`artist_name\` (primary artist), \`album_name\` (left out when unknown) and \`duration\` (whole seconds, left out when unknown), each at most 200 characters; the answer is a JSON object with \`trackName\`, \`artistName\`, \`albumName\`, \`duration\` (seconds), \`instrumental\`, \`plainLyrics\` and \`syncedLyrics\`; 404 means no match. Aria accepts a match only when both durations are known and within 3 seconds, otherwise it marks the match "unverified"; \`instrumental: true\` counts as no lyrics. Open questions for the capture: whether \`album_name\` and \`duration\` are optional, and how the server reports a rate limit.` `docs/providers/youtube-music.md`: append `- Lyrics: \`YouTubeMusicLyricsProvider\` (\`:app\`, package \`app.aria.music.di.lyrics\`) asks \`YouTube.next\` with the video ID for the track's lyrics tab, then \`YouTube.timedLyrics\` (cue times, shown as line-synced lyrics) and, when that has nothing, \`YouTube.lyrics\` (plain text). Same endpoint family as playback and radio; only the video ID is sent; no third party. It is matched by video ID, so there is no duration check. It runs only when the lyrics view of a YouTube track is opened and neither the cache nor the user's own lyrics answer, first in the default order. Nothing in the adapter logs.` The data-flow row and PRIVACY text for lyrics already exist from Task 2; no change there.
+- [ ] **Step 7:** Push; `verify` green: `:lyrics:test`, `:app:testGmsDebugUnitTest` / `testFossDebugUnitTest` (whichever the Static checks and `build test` run), `check-lyrics-imports.sh` (this task's `:lyrics` files import only `app.aria.domain` and `app.aria.lyrics`), `check-screen-imports.sh` (only `di/` names `app.aria.lyrics` and `app.aria.innertube`), `check-provider-records.py` (the extra bullets keep the nine fields and the word UNVERIFIED), `check-lyrics-fixtures.py` (four fixtures named `lrclib.<case>.unverified.json`, each with the token `UNVERIFIED`), Hilt/KSP compile of `LyricsModule`. Expected: PASS. Likely CI findings, in this order: (1) the `put(key, Boolean?)`, `put(key, Number?)` and `put(key, String?)` helpers of `kotlinx.serialization.json` (test `body()`): read the pinned 1.13.0 source and adjust the call, not the expectations; (2) `JsonPrimitive.isString`, `doubleOrNull`, `booleanOrNull` imports; (3) `Result` in the `YouTubeLyricsBridge` return type (the radio source already does it); (4) the `when (val r = attempt())` with a `null` branch needs the list typed `() -> ParseResult?` as written; (5) an `@IntoSet` binding with no consumer yet is legal. If `LrcParser` answers an over-long line differently from `Bad(MALFORMED)`, fix the test only after reading Task 3's parser. If a test is wrong, fix the expectation and say so in the commit.
+- [ ] **Step 8: Commit** `feat(lyrics): LRCLIB and YouTube Music provider adapters, shared duration tolerance helper and DI wiring`.
+
+---
