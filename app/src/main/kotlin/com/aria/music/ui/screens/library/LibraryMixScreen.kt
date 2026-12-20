@@ -237,17 +237,28 @@ fun LibraryMixScreen(
 
   // Aria: playlists made in Aria. YouTube: playlists synced from your YouTube Music account,
   // plus its saved albums and followed artists.
-  val sourcePlaylists =
-    playlist.value.filter {
-      if (source == LibrarySource.ARIA) it.playlist.browseId == null
-      else it.playlist.browseId != null
+  // Sorting is cached: it reruns only when the lists, the source or the sort setting change, not
+  // on every recomposition (scrolling, the playing song changing and so on).
+  val allPlaylists =
+    remember(playlist.value, source, sortType, sortDescending) {
+      val sourcePlaylists =
+        playlist.value.filter {
+          if (source == LibrarySource.ARIA) it.playlist.browseId == null
+          else it.playlist.browseId != null
+        }
+      val sortedPlaylists = sourcePlaylists.sortItems()
+      val pinnedPlaylists = sortedPlaylists.filter { it.playlist.isPinned }
+      val otherPlaylists = sortedPlaylists.filterNot { it.playlist.isPinned }
+      (pinnedPlaylists + otherPlaylists).distinctBy { it.id }
     }
-  val sortedPlaylists = sourcePlaylists.sortItems()
-  val pinnedPlaylists = sortedPlaylists.filter { it.playlist.isPinned }
-  val otherPlaylists = sortedPlaylists.filterNot { it.playlist.isPinned }
-  val allPlaylists = (pinnedPlaylists + otherPlaylists).distinctBy { it.id }
-  val sortedArtists = if (source == LibrarySource.YOUTUBE) artist.value.sortItems() else emptyList()
-  val sortedAlbums = if (source == LibrarySource.YOUTUBE) albums.value.sortItems() else emptyList()
+  val sortedArtists =
+    remember(artist.value, source, sortType, sortDescending) {
+      if (source == LibrarySource.YOUTUBE) artist.value.sortItems() else emptyList()
+    }
+  val sortedAlbums =
+    remember(albums.value, source, sortType, sortDescending) {
+      if (source == LibrarySource.YOUTUBE) albums.value.sortItems() else emptyList()
+    }
 
   val coroutineScope = rememberCoroutineScope()
 

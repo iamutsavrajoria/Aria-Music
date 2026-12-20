@@ -54,7 +54,7 @@ object YTPlayerUtils {
       .retryOnConnectionFailure(true)
       .build()
 
-  private val poTokenGenerator = PoTokenGenerator()
+  val poTokenGenerator = PoTokenGenerator()
 
   fun initialize() {
     poTokenGenerator.initialize()

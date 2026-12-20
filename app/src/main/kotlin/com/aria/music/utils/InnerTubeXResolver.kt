@@ -71,7 +71,8 @@ object InnerTubeXResolver {
   fun init(context: Context) {
     val app = context.applicationContext
     prefs = app.getSharedPreferences("innertubex_player_config", Context.MODE_PRIVATE)
-    poTokens = PoTokenGenerator()
+    // One generator (one BotGuard WebView) shared with YTPlayerUtils, so the 4 s pre-warm helps both.
+    poTokens = YTPlayerUtils.poTokenGenerator
     playerDir = File(app.filesDir, "innertubex_players").apply { mkdirs() }
     scope.launch { warm(WARM_DELAY_MS) }
   }

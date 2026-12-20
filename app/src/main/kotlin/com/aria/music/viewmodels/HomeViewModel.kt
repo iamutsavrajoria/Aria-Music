@@ -569,7 +569,7 @@ constructor(
     }
   }
 
-  private suspend fun loadNetworkDataPhase() {
+  private suspend fun loadNetworkDataPhase(force: Boolean = false) {
     val hideExplicit = context.dataStore.get(HideExplicitKey, false)
     val hideVideoSongs = context.dataStore.get(HideVideoSongsKey, false)
     val hideYoutubeShorts = context.dataStore.get(HideYoutubeShortsKey, false)
@@ -613,20 +613,23 @@ constructor(
           .onFailure { reportException(it) }
       }
       if (YouTube.cookie != null) {
-        launch(Dispatchers.IO) { loadAccountPlaylists() }
+        launch(Dispatchers.IO) { loadAccountPlaylists(force) }
       }
     }
 
   }
 
-  private suspend fun load() {
+  private suspend fun load(force: Boolean = false) {
     isLoading.value = true
-
-    loadLocalDataPhase()
-
-    loadNetworkDataPhase()
-
-    isLoading.value = false
+    try {
+      // The local quick picks no longer hold the network calls back: both start together.
+      coroutineScope {
+        launch { loadLocalDataPhase() }
+        loadNetworkDataPhase(force)
+      }
+    } finally {
+      isLoading.value = false
+    }
   }
 
   /**
@@ -666,8 +669,23 @@ constructor(
     }
   }
 
-  private suspend fun loadAccountPlaylists() = accountPlaylistMutex.withLock {
+  private var lastAccountFetchAt = 0L
+  private var lastAccountFetchCookie: String? = null
+
+  /**
+   * Startup asks for the account playlists from two places (the cookie observer and the Home
+   * load). The mutex lines them up and the second one reuses the first's result instead of
+   * downloading everything again. A pull to refresh or a changed setting passes [force].
+   */
+  private suspend fun loadAccountPlaylists(force: Boolean = false) = accountPlaylistMutex.withLock {
+    val cookie = YouTube.cookie
+    val now = System.currentTimeMillis()
+    if (!force && cookie != null && cookie == lastAccountFetchCookie && now - lastAccountFetchAt < 60_000L) {
+      return@withLock
+    }
     fetchAccountPlaylists()
+    lastAccountFetchCookie = cookie
+    lastAccountFetchAt = System.currentTimeMillis()
   }
 
   private suspend fun fetchAccountPlaylists() {
@@ -797,7 +815,7 @@ constructor(
     viewModelScope.launch(Dispatchers.IO) {
       try {
         isRefreshing.value = true
-        load()
+        load(force = true)
       } finally {
         isRefreshing.value = false
       }
@@ -815,7 +833,7 @@ constructor(
         .drop(1)
         .collect { enabled ->
           if (enabled) {
-            loadAccountPlaylists()
+            loadAccountPlaylists(force = true)
             loadCarouselRadioSongs()
           } else {
             carouselRadioSongs.value = emptyList()
@@ -880,9 +898,10 @@ constructor(
           }) ?: false
         }
         .distinctUntilChanged()
+        .drop(1)
         .collect {
           if (YouTube.cookie != null && accountPlaylists.value != null) {
-            loadAccountPlaylists()
+            loadAccountPlaylists(force = true)
           }
         }
     }
