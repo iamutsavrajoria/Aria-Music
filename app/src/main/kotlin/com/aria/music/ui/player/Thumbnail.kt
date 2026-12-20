@@ -193,7 +193,6 @@ private fun getTextColor(playerBackground: PlayerBackgroundStyle): Color {
     PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onBackground
     PlayerBackgroundStyle.BLUR,
     PlayerBackgroundStyle.GRADIENT,
-    PlayerBackgroundStyle.GLOW_ANIMATED,
     PlayerBackgroundStyle.APPLE_MUSIC,
     PlayerBackgroundStyle.LIVE_MESH,
     PlayerBackgroundStyle.LIQUID_GLASS -> Color.White
@@ -604,7 +603,7 @@ private fun ThumbnailItem(
 
   val dataSaverEnabled by rememberPreference(key = DataSaverEnabledKey, defaultValue = false)
   val canvasThumbnailAnimationPref by
-    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = false)
+    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
   val canvasThumbnailAnimation = if (dataSaverEnabled) false else canvasThumbnailAnimationPref
 
   Box(

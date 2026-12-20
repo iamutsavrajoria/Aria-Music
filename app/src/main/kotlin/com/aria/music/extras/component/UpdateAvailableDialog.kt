@@ -8,7 +8,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import android.os.Build
+import android.view.WindowManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import com.aria.music.ui.component.glassIfOn
 import com.aria.music.ui.component.useGlassSurfaces
 import androidx.compose.ui.platform.LocalContext
@@ -55,67 +67,96 @@ fun UpdateAvailableDialog(
   val blockShape = AbsoluteSmoothCornerShape(22.dp, 60)
   val actionShape = AbsoluteSmoothCornerShape(18.dp, 60)
 
-  BasicAlertDialog(onDismissRequest = onDismiss) {
-    Surface(
-      modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().glassIfOn(androidx.compose.foundation.shape.RoundedCornerShape(30.dp)),
-      shape = cardShape,
-      color = if (useGlassSurfaces()) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerHigh,
-      tonalElevation = if (useGlassSurfaces()) 0.dp else 8.dp,
-    ) {
-      Column(
-        modifier = Modifier.padding(horizontal = 18.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-      ) {
-        Surface(
-          shape = blockShape,
-          color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = if (useGlassSurfaces()) 0.35f else 1f),
-        ) {
-          Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-          ) {
-            Row(
-              modifier = Modifier.fillMaxWidth(),
-              verticalAlignment = Alignment.CenterVertically,
-            ) {
-              Surface(
-                shape = AbsoluteSmoothCornerShape(12.dp, 60),
-                color = MaterialTheme.colorScheme.primaryContainer,
-              ) {
-                Row(
-                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                  verticalAlignment = Alignment.CenterVertically,
-                  horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                  Icon(
-                    painter = painterResource(R.drawable.update),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(16.dp),
-                  )
-                  Text(
-                    text = stringResource(R.string.update_available_title),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                  )
-                }
-              }
-            }
-
-            Text(
-              text = "Version $version is available",
-              style = MaterialTheme.typography.titleLarge,
-              fontWeight = FontWeight.Bold,
-            )
-          }
+  val glass = useGlassSurfaces()
+  val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val primary = MaterialTheme.colorScheme.primary
+  val pill = androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    if (glass && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+      SideEffect {
+        if (window != null) {
+          window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+          val params = window.attributes
+          params.blurBehindRadius = 40
+          window.attributes = params
         }
+      }
+    }
+    Column(
+      modifier =
+        Modifier.padding(horizontal = 20.dp)
+          .fillMaxWidth()
+          .clip(cardShape)
+          .background(
+            if (glass) {
+              Brush.verticalGradient(
+                listOf(
+                  MaterialTheme.colorScheme.surface.copy(alpha = 0.72f),
+                  MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
+                )
+              )
+            } else {
+              Brush.verticalGradient(
+                listOf(
+                  MaterialTheme.colorScheme.surfaceContainerHigh,
+                  MaterialTheme.colorScheme.surfaceContainerHigh,
+                )
+              )
+            }
+          )
+          .border(
+            1.dp,
+            Brush.verticalGradient(
+              listOf(
+                (if (dark) Color.White else Color.Black).copy(alpha = 0.35f),
+                (if (dark) Color.White else Color.Black).copy(alpha = 0.06f),
+              )
+            ),
+            cardShape,
+          )
+          .padding(horizontal = 20.dp, vertical = 22.dp),
+      verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+      Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(
+          modifier =
+            Modifier.size(52.dp)
+              .clip(androidx.compose.foundation.shape.CircleShape)
+              .background(Brush.linearGradient(listOf(primary, primary.copy(alpha = 0.55f)))),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            painter = painterResource(R.drawable.update),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(26.dp),
+          )
+        }
+        Column {
+          Text(
+            text = stringResource(R.string.update_available_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = primary,
+            fontWeight = FontWeight.SemiBold,
+          )
+          Text(
+            text = version,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+          )
+        }
+      }
+      run {
 
         if (changelog.isNotEmpty() || !description.isNullOrEmpty()) {
           Surface(
             modifier = Modifier.weight(1f, fill = false),
             shape = blockShape,
-            color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = if (useGlassSurfaces()) 0.35f else 1f),
+            color = (if (dark) Color.White else Color.Black).copy(alpha = if (glass) 0.07f else 0.04f),
           ) {
             Column(
               modifier =
@@ -188,20 +229,21 @@ fun UpdateAvailableDialog(
         Row(
           modifier = Modifier.fillMaxWidth(),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-          TextButton(onClick = onDontShowAgain, shape = actionShape) {
-            Text(text = "Don't show again", color = MaterialTheme.colorScheme.onSurfaceVariant)
+          TextButton(onClick = onDontShowAgain, shape = pill) {
+            Text(text = "Don't show again", color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
           }
-          TextButton(onClick = onDismiss, shape = actionShape) { Text(text = "Not now") }
+          Spacer(Modifier.weight(1f))
+          TextButton(onClick = onDismiss, shape = pill) { Text(text = "Not now") }
           Button(
             onClick = {
               onDismiss()
               context.safeOpenUri("https://ariamusicstudio.netlify.app/")
             },
-            shape = actionShape,
+            shape = pill,
           ) {
-            Text(text = "Update")
+            Text(text = "Update", fontWeight = FontWeight.SemiBold)
           }
         }
       }

@@ -728,7 +728,6 @@
     <string name="follow_theme_desc">Personnaliser le thème suivi pour l\'application</string>
     <string name="general_desc">Gérer les paramètres généraux</string>
     <string name="glow_desc">Gérer les paramètres Lueur</string>
-    <string name="glow_animated_desc">Gérer les paramètres de lueur animée</string>
     <string name="google_cast_desc">Gérer les paramètres Google Cast</string>
     <string name="gradient_desc">Gérer les paramètres Dégradé</string>
     <string name="grid_cell_size_desc">Gérer les paramètres de taille des cellules de la grille</string>

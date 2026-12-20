@@ -55,6 +55,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.graphics.layer.toImageBitmap
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -80,6 +85,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private const val STORY_SLIDES = 7
+
+/** True while a slide is drawn for sharing: no entrance animation, so the picture is complete. */
+private val LocalStaticStory = androidx.compose.runtime.staticCompositionLocalOf { false }
 private const val STORY_SLIDE_MS = 9000L
 
 /** One gradient per slide. All warm-to-cool, dark at the bottom so cards stay readable. */
@@ -146,6 +154,7 @@ fun WrappedScreen(
       var progress by remember { mutableFloatStateOf(0f) }
       var paused by remember { androidx.compose.runtime.mutableStateOf(false) }
       val slideNow by rememberUpdatedState(slide)
+      var sharing by remember { androidx.compose.runtime.mutableStateOf(false) }
 
       BackHandler { navController.navigateUp() }
 
@@ -205,6 +214,22 @@ fun WrappedScreen(
             )
           },
       ) {
+        if (sharing) {
+          StoryShareHost(data) { bitmaps, error ->
+            sharing = false
+            paused = false
+            scope.launch {
+              if (bitmaps != null) {
+                runCatching { WrappedStoryCards.shareBitmaps(context, data.yearLabel, bitmaps) }
+                  .onFailure {
+                    Toast.makeText(context, "Couldn't share: ${it.message ?: "unknown error"}", Toast.LENGTH_LONG).show()
+                  }
+              } else {
+                Toast.makeText(context, "Couldn't share: ${error ?: "unknown error"}", Toast.LENGTH_LONG).show()
+              }
+            }
+          }
+        }
         DriftingGlow(look.accent)
         Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 22.dp)) {
           Row(
@@ -261,18 +286,8 @@ fun WrappedScreen(
           ) {
             Button(
               onClick = {
-                scope.launch {
-                  // The same four recap cards the Wrapped page shares, drawn straight to bitmaps.
-                  runCatching { WrappedShareHelper.shareWrappedSummary(context, data) }
-                    .onFailure {
-                      Toast.makeText(
-                          context,
-                          "Couldn't share: ${it.message ?: "unknown error"}",
-                          Toast.LENGTH_LONG,
-                        )
-                        .show()
-                    }
-                }
+                paused = true
+                sharing = true
               },
               colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
               modifier = Modifier.weight(1f).height(52.dp),
@@ -351,7 +366,7 @@ private fun StoryCard(modifier: Modifier = Modifier, delayMs: Int = 350, content
         .reveal(delayMs)
         .clip(RoundedCornerShape(26.dp))
         .background(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.16f), Color.Black.copy(alpha = 0.34f))))
-        .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(26.dp))
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.38f), Color.White.copy(alpha = 0.08f))), RoundedCornerShape(26.dp))
         .padding(horizontal = 20.dp, vertical = 16.dp),
   ) {
     content()
@@ -545,7 +560,7 @@ private fun RecapSlide(data: WrappedData, look: StoryLook) {
       lineHeight = 30.sp,
     )
     Spacer(Modifier.height(10.dp))
-    StoryCard(Modifier.fillMaxWidth()) {
+    StoryCard(Modifier.fillMaxWidth(), delayMs = 250) {
       Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         listOf(
           "%,d".format(data.totalMinutes) to "minutes",
@@ -561,7 +576,7 @@ private fun RecapSlide(data: WrappedData, look: StoryLook) {
       }
     }
     Spacer(Modifier.height(8.dp))
-    StoryCard(Modifier.fillMaxWidth()) {
+    StoryCard(Modifier.fillMaxWidth(), delayMs = 450) {
       CardLabel("Top songs")
       data.top5Songs.take(5).forEachIndexed { i, song ->
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -580,7 +595,7 @@ private fun RecapSlide(data: WrappedData, look: StoryLook) {
       }
     }
     Spacer(Modifier.height(8.dp))
-    StoryCard(Modifier.fillMaxWidth()) {
+    StoryCard(Modifier.fillMaxWidth(), delayMs = 650) {
       CardLabel("Top artists")
       data.top5Artists.take(5).forEachIndexed { i, artist ->
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 6.dp)) {
@@ -597,11 +612,11 @@ private fun RecapSlide(data: WrappedData, look: StoryLook) {
     }
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-      StoryCard(Modifier.weight(1f)) {
+      StoryCard(Modifier.weight(1f), delayMs = 850) {
         Text("Your sound", fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
         Text(data.dominantVibe, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2)
       }
-      StoryCard(Modifier.weight(1f)) {
+      StoryCard(Modifier.weight(1f), delayMs = 950) {
         Text("Top album", fontSize = 11.sp, color = Color.White.copy(alpha = 0.8f))
         Text(data.topAlbum?.title ?: "-", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
       }
@@ -731,20 +746,25 @@ private suspend fun shareRecapImage(context: android.content.Context, data: Wrap
 /** Fades and lifts a block into place once, [delayMs] after its slide appears. */
 @Composable
 private fun Modifier.reveal(delayMs: Int): Modifier {
+  if (LocalStaticStory.current) return this
   val a = remember { androidx.compose.animation.core.Animatable(0f) }
   LaunchedEffect(Unit) {
     delay(delayMs.toLong())
-    a.animateTo(1f, tween(600, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    a.animateTo(1f, tween(750, easing = androidx.compose.animation.core.FastOutSlowInEasing))
   }
   return this.graphicsLayer {
-    alpha = a.value
-    translationY = (1f - a.value) * 40.dp.toPx()
+    alpha = a.value.coerceIn(0f, 1f)
+    translationY = (1f - a.value) * 56.dp.toPx()
+    val sc = 0.9f + 0.1f * a.value
+    scaleX = sc
+    scaleY = sc
   }
 }
 
 /** Counts a number up from zero when its slide appears. */
 @Composable
 private fun rememberCountUp(target: Number): Long {
+  if (LocalStaticStory.current) return target.toLong()
   val a = remember { androidx.compose.animation.core.Animatable(0f) }
   LaunchedEffect(target.toLong()) {
     a.animateTo(target.toFloat(), tween(1400, delayMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing))
@@ -775,5 +795,63 @@ private fun DriftingGlow(accent: Color) {
     orb(w * (0.15f + 0.30f * t.value), h * 0.22f, w * 0.7f, 0.28f)
     orb(w * (0.95f - 0.35f * t.value), h * 0.62f, w * 0.8f, 0.2f)
     orb(w * 0.5f, h * (0.95f - 0.2f * t.value), w * 0.6f, 0.16f)
+  }
+}
+
+/**
+ * Draws every slide off screen, exactly as the story shows it (same gradient, glow, disc, header
+ * and cards), waits for the pictures to load and hands back one bitmap per slide.
+ */
+@Composable
+private fun StoryShareHost(data: WrappedData, onDone: (List<android.graphics.Bitmap>?, String?) -> Unit) {
+  val layers = List(STORY_SLIDES) { androidx.compose.ui.graphics.rememberGraphicsLayer() }
+  val base = androidx.compose.ui.platform.LocalDensity.current
+  val done by rememberUpdatedState(onDone)
+  LaunchedEffect(Unit) {
+    delay(2600)
+    val result =
+      runCatching { layers.map { it.toImageBitmap().asAndroidBitmap() } }
+    done(result.getOrNull(), result.exceptionOrNull()?.message)
+  }
+  CompositionLocalProvider(
+    LocalStaticStory provides true,
+    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(base.density, 1f),
+  ) {
+    Box(Modifier.size(1.dp)) {
+      for (i in 0 until STORY_SLIDES) {
+        val look = storyLooks[i]
+        Box(
+          Modifier.requiredSize(360.dp, 640.dp).drawWithContent {
+            layers[i].record { this@drawWithContent.drawContent() }
+          },
+        ) {
+          Box(
+            Modifier.fillMaxSize()
+              .background(Brush.verticalGradient(listOf(look.top, look.mid, look.bottom))),
+          ) {
+            DriftingGlow(look.accent)
+            Column(Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 28.dp)) {
+              Text(
+                "ARIA WRAPPED",
+                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 3.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                modifier = Modifier.padding(top = 4.dp, bottom = 12.dp),
+              )
+              Box(Modifier.weight(1f).fillMaxWidth()) {
+                SpinningDisc(look.accent, Modifier.align(Alignment.TopEnd))
+                StorySlide(i, data, look)
+              }
+              Text(
+                "made with Aria",
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.6f),
+                modifier = Modifier.padding(top = 10.dp),
+              )
+            }
+          }
+        }
+      }
+    }
   }
 }

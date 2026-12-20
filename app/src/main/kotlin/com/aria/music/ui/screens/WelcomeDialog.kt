@@ -4,8 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -31,9 +29,8 @@ import com.aria.music.ui.component.glassCardContentColor
 import com.aria.music.ui.component.glassIfOn
 import com.aria.music.ui.component.glassPrimaryButtonColors
 import com.aria.music.ui.component.useGlassSurfaces
-import kotlinx.coroutines.launch
 
-/** First-launch welcome: two pages, themed, with glass surfaces when glass is on. */
+/** First-launch welcome: a single page, themed, with glass surfaces when glass is on. */
 @Composable
 fun WelcomeDialog(
   onDismissRequest: () -> Unit,
@@ -50,36 +47,9 @@ fun WelcomeDialog(
         dismissOnClickOutside = false,
       ),
   ) {
-    val pager = rememberPagerState(pageCount = { 2 })
-    val scope = rememberCoroutineScope()
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
       Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-        HorizontalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
-          if (page == 0) {
-            WelcomePageOne(onConnectYouTube, onConnectSpotify, onDismissRequest)
-          } else {
-            WelcomePageTwo(onStart = onDismissRequest)
-          }
-        }
-        Row(
-          modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-          horizontalArrangement = Arrangement.Center,
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          repeat(2) { i ->
-            val on = pager.currentPage == i
-            Box(
-              Modifier.padding(horizontal = 3.dp)
-                .height(8.dp)
-                .width(if (on) 22.dp else 8.dp)
-                .clip(CircleShape)
-                .background(
-                  if (on) MaterialTheme.colorScheme.primary
-                  else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f)
-                )
-            )
-          }
-        }
+        WelcomePageOne(onConnectYouTube, onConnectSpotify, onDismissRequest)
       }
     }
   }
@@ -182,41 +152,5 @@ private fun WelcomePageOne(onYouTube: () -> Unit, onSpotify: () -> Unit, onSkip:
       color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
       textAlign = TextAlign.Center,
     )
-  }
-}
-
-@Composable
-private fun WelcomePageTwo(onStart: () -> Unit) {
-  val pill = RoundedCornerShape(percent = 50)
-  Column(
-    modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
-    horizontalAlignment = Alignment.CenterHorizontally,
-    verticalArrangement = Arrangement.Center,
-  ) {
-    AriaMark()
-    Spacer(Modifier.height(20.dp))
-    Text("Made around you", fontSize = 28.sp, fontWeight = FontWeight.Bold)
-    Spacer(Modifier.height(8.dp))
-    Text(
-      "Aria learns what you play on this phone, nothing is sent anywhere.",
-      style = MaterialTheme.typography.bodyMedium,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
-      textAlign = TextAlign.Center,
-    )
-    Spacer(Modifier.height(24.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
-      FeatureRow(R.drawable.music_note, "Recommendations on Home", "Daily mixes, discover and new releases")
-      FeatureRow(R.drawable.library_music, "Podcasts in their own tab", "Kept apart from your music")
-      FeatureRow(R.drawable.check, "Themes and glass", "Change the look in Settings")
-    }
-    Spacer(Modifier.height(30.dp))
-    Button(
-      onClick = onStart,
-      shape = pill,
-      colors = glassPrimaryButtonColors(),
-      modifier = Modifier.fillMaxWidth().height(52.dp).glassIfOn(pill),
-    ) {
-      Text("Start listening", fontWeight = FontWeight.SemiBold)
-    }
   }
 }

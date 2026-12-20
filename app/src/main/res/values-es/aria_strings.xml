@@ -147,7 +147,6 @@
     <string name="player_background_solid">Sólido</string>
     <string name="follow_theme">Seguir tema</string>
     <string name="gradient">Degradado</string>
-    <string name="glow_animated">Brillo animado</string>
     <string name="live_mesh">Malla dinámica (Live Mesh)</string>
     <string name="new_player_design">Nuevo diseño del reproductor</string>
     <string name="new_mini_player_design">Nuevo diseño del minirreproductor</string>

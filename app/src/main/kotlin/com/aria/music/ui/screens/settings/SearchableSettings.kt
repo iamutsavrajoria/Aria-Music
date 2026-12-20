@@ -640,12 +640,6 @@ fun getAllSearchableSettings(): List<SearchableSetting> {
       "settings/appearance",
     ),
     SearchableSetting(
-      stringResource(R.string.glow_animated),
-      stringResource(R.string.glow_animated_desc),
-      "Appearance",
-      "settings/appearance",
-    ),
-    SearchableSetting(
       stringResource(R.string.google_cast),
       stringResource(R.string.google_cast_desc),
       "Player and audio",

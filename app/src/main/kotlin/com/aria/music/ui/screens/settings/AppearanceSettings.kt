@@ -231,7 +231,7 @@ fun AppearanceSettings(
   val (albumCanvasEnabled, onAlbumCanvasEnabledChange) =
     rememberPreference(
       key = com.aria.music.constants.AlbumCanvasEnabledKey,
-      defaultValue = false,
+      defaultValue = true,
     )
   val (showVolumeSlider, onShowVolumeSliderChange) =
     rememberPreference(com.aria.music.constants.ShowVolumeSliderKey, defaultValue = false)
@@ -285,7 +285,7 @@ fun AppearanceSettings(
   val (swipeSensitivity, onSwipeSensitivityChange) =
     rememberPreference(SwipeSensitivityKey, defaultValue = 0.73f)
   val (canvasThumbnailAnimation, onCanvasThumbnailAnimationChange) =
-    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = false)
+    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
   val (rotatingThumbnail, onRotatingThumbnailChange) =
     rememberPreference(RotatingThumbnailKey, defaultValue = false)
   val (gridItemSize, onGridItemSizeChange) =
@@ -1241,7 +1241,6 @@ fun AppearanceSettings(
                     PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
                     PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
                     PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-                    PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
                     PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
                     PlayerBackgroundStyle.LIQUID_GLASS ->
                       stringResource(R.string.player_background_liquid_glass)
@@ -1335,7 +1334,6 @@ Material3SettingsItem(
                   PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
                   PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
                   PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-                  PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
                   PlayerBackgroundStyle.APPLE_MUSIC -> stringResource(R.string.apple_music)
                   PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
                   PlayerBackgroundStyle.LIQUID_GLASS ->

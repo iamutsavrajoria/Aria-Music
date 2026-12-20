@@ -486,7 +486,6 @@ enum class PlayerBackgroundStyle {
   DEFAULT,
   GRADIENT,
   BLUR,
-  GLOW_ANIMATED,
   APPLE_MUSIC,
   LIVE_MESH,
   LIQUID_GLASS,

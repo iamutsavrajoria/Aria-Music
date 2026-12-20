@@ -693,7 +693,6 @@
     <string name="follow_theme_desc">Ajusta el fondo según el tema de la aplicación</string>
     <string name="general_desc">Gestiona los ajustes generales</string>
     <string name="glow_desc">Estilo de animación con brillo</string>
-    <string name="glow_animated_desc">Fondo con efecto de brillo animado</string>
     <string name="google_cast_desc">Gestiona la transmisión con Google Cast</string>
     <string name="gradient_desc">Fondo con degradado de color</string>
     <string name="grid_cell_size_desc">Cambia el tamaño de las celdas de la cuadrícula</string>

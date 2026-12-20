@@ -30,7 +30,7 @@ data class MusicFlowPreferences(
         animatedBackground =
           preferences[MusicFlowAnimatedBackgroundKey]
             ?: preferences[CanvasThumbnailAnimationKey]
-            ?: false,
+            ?: true,
         lyrics = preferences[MusicFlowLyricsKey] ?: true,
         cellularPrefetch = preferences[MusicFlowCellularPrefetchKey] ?: true,
         hideRecent = preferences[MusicFlowHideRecentKey] ?: true,

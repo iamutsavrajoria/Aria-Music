@@ -616,7 +616,6 @@
     <string name="follow_theme_desc">অ্যাপের জন্য ফলো থিম কাস্টমাইজ করুন</string>
     <string name="general_desc">সাধারণ সেটিংস পরিচালনা করুন</string>
     <string name="glow_desc">গ্লো ইফেক্ট সেটিংস পরিচালনা করুন</string>
-    <string name="glow_animated_desc">অ্যানিমেটেড গ্লো সেটিংস পরিচালনা করুন</string>
     <string name="google_cast_desc">Google Cast সেটিংস পরিচালনা করুন</string>
     <string name="gradient_desc">গ্রেডিয়েন্ট শৈলী সেটিংস পরিচালনা করুন</string>
     <string name="grid_cell_size_desc">গ্রিড সেল সাইজ সেটিংস পরিচালনা করুন</string>

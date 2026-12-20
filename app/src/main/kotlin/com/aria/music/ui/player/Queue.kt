@@ -1512,7 +1512,6 @@ private fun PlayerQueueButton(
           when (playerBackground) {
             PlayerBackgroundStyle.BLUR,
             PlayerBackgroundStyle.GRADIENT,
-            PlayerBackgroundStyle.GLOW_ANIMATED,
             PlayerBackgroundStyle.APPLE_MUSIC,
             PlayerBackgroundStyle.LIVE_MESH,
             PlayerBackgroundStyle.LIQUID_GLASS -> Color.White

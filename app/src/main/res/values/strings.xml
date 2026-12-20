@@ -728,7 +728,6 @@
     <string name="follow_theme_desc">Customize the follow theme for the app</string>
     <string name="general_desc">Manage General settings</string>
     <string name="glow_desc">Manage Glow settings</string>
-    <string name="glow_animated_desc">Manage Glow animated settings</string>
     <string name="google_cast_desc">Manage Google Cast settings</string>
     <string name="gradient_desc">Manage Gradient settings</string>
     <string name="grid_cell_size_desc">Manage Grid cell size settings</string>

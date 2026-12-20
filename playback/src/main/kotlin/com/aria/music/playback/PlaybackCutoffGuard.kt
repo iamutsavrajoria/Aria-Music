@@ -58,7 +58,13 @@ class PlaybackCutoffGuard(
     fun computeEffectiveDuration(canonicalDurationSeconds: Int?, playerDurationMs: Long): Long {
       val canonicalSeconds = canonicalDurationSeconds ?: 0
       return if (canonicalSeconds > 0) {
-        canonicalSeconds * 1000L
+        val canonicalMs = canonicalSeconds * 1000L
+        // The catalogue length can be shorter than the stream actually playing (a different
+        // upload or matched version). When the player knows a longer length, trust it, otherwise
+        // the timeline reaches the end while the song keeps playing. A shorter value (a truncated
+        // initial buffer) is still ignored.
+        val playerKnown = playerDurationMs != androidx.media3.common.C.TIME_UNSET
+        if (playerKnown && playerDurationMs > canonicalMs) playerDurationMs else canonicalMs
       } else {
         if (playerDurationMs != androidx.media3.common.C.TIME_UNSET && playerDurationMs > 0L)
           playerDurationMs

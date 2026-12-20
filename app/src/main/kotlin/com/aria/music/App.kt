@@ -380,7 +380,7 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     return ImageLoader.Builder(this)
       .apply {
         crossfade(true)
-        allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
+        allowHardware(false)
         components {
           add(YouTubeThumbnailFallbackInterceptor())
           add(LocalAlbumArtFetcher.Factory())

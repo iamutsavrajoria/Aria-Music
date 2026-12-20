@@ -84,7 +84,6 @@ fun playerBackgroundStyleLabel(style: PlayerBackgroundStyle): String {
     PlayerBackgroundStyle.DEFAULT -> stringResource(R.string.follow_theme)
     PlayerBackgroundStyle.GRADIENT -> stringResource(R.string.gradient)
     PlayerBackgroundStyle.BLUR -> stringResource(R.string.player_background_blur)
-    PlayerBackgroundStyle.GLOW_ANIMATED -> stringResource(R.string.glow_animated)
     PlayerBackgroundStyle.APPLE_MUSIC -> stringResource(R.string.apple_music)
     PlayerBackgroundStyle.LIVE_MESH -> stringResource(R.string.live_mesh)
     PlayerBackgroundStyle.LIQUID_GLASS -> stringResource(R.string.player_background_liquid_glass)
@@ -171,16 +170,6 @@ fun FullPlayerPreview(
               colors =
                 listOf(
                   colorScheme.primary.copy(alpha = 0.35f),
-                  colorScheme.surfaceContainerHigh,
-                ),
-            ),
-          )
-        PlayerBackgroundStyle.GLOW_ANIMATED ->
-          Modifier.background(
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  colorScheme.primary.copy(alpha = 0.45f),
                   colorScheme.surfaceContainerHigh,
                 ),
             ),
@@ -518,16 +507,6 @@ fun MiniPlayerPreview(
               colors =
                 listOf(
                   colorScheme.primary.copy(alpha = 0.4f),
-                  colorScheme.surfaceContainerHighest,
-                ),
-            ),
-          )
-        PlayerBackgroundStyle.GLOW_ANIMATED ->
-          Modifier.background(
-            Brush.radialGradient(
-              colors =
-                listOf(
-                  colorScheme.primary.copy(alpha = 0.5f),
                   colorScheme.surfaceContainerHighest,
                 ),
             ),

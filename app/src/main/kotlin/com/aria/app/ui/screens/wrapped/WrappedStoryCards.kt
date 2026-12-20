@@ -233,9 +233,15 @@ object WrappedStoryCards {
         drawText("made with Aria", W / 2f, 1740f, paint(withAlpha(t.headlineInt, 150), 28f, false, Paint.Align.CENTER, 0.1f))
       }
 
+      shareBitmaps(context, data.yearLabel, listOf(minutes, songsCard, artistsCard, vibe))
+    }
+
+  /** Saves the bitmaps as PNGs and opens the share sheet with all of them. */
+  suspend fun shareBitmaps(context: Context, yearLabel: String, bitmaps: List<Bitmap>) =
+    withContext(Dispatchers.IO) {
       val uris = ArrayList<android.net.Uri>()
-      listOf(minutes, songsCard, artistsCard, vibe).forEachIndexed { i, bmp ->
-        val name = "Aria_Wrapped_${data.yearLabel}_${i + 1}_${System.currentTimeMillis()}"
+      bitmaps.forEachIndexed { i, bmp ->
+        val name = "Aria_Wrapped_${yearLabel}_${i + 1}_${System.currentTimeMillis()}"
         val uri =
           try {
             ComposeToImage.saveBitmapAsFile(context = context, bitmap = bmp, fileName = name)
@@ -251,7 +257,7 @@ object WrappedStoryCards {
         Intent(Intent.ACTION_SEND_MULTIPLE).apply {
           type = "image/png"
           putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-          putExtra(Intent.EXTRA_TEXT, "My ${data.yearLabel} on Aria 🎵")
+          putExtra(Intent.EXTRA_TEXT, "My ${yearLabel} on Aria 🎵")
           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
       context.startActivity(
