@@ -287,7 +287,7 @@ fun SettingsBadgeGroup(title: String, entries: List<SettingsEntry>) {
 @Composable
 fun SettingsFooter() {
   Text(
-    text = "Aria v${BuildConfig.VERSION_NAME}\nMade by iamutsavrajoria",
+    text = "Aria v${BuildConfig.VERSION_NAME}\nMade by iamutsavrajoria | iampavitrarajoria",
     style = MaterialTheme.typography.bodySmall,
     color = MaterialTheme.colorScheme.onSurfaceVariant,
     textAlign = TextAlign.Center,
