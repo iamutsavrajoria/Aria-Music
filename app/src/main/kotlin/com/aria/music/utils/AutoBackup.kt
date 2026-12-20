@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Writes a backup (playlists, likes, history, stats; settings only if switched on) into the folder the user picked.
- * Logins are left out unless "Include logins" (full backup) is on.
+ * Logins are left out unless the auto backup's own "Include logins" switch is on.
  */
 object AutoBackup {
   private const val WEEK_MS = 7L * 24 * 60 * 60 * 1000
@@ -56,7 +56,7 @@ object AutoBackup {
         context.contentResolver.openOutputStream(target)!!.use { out ->
           ZipOutputStream(out.buffered()).use { zip ->
             if (context.dataStore[BackupIncludeSettingsKey] == true) {
-              val full = context.dataStore[com.aria.music.constants.BackupIncludeLoginsKey] == true
+              val full = context.dataStore[com.aria.music.constants.AutoBackupIncludeLoginsKey] == true
               val f =
                 if (full) java.io.File(context.filesDir, "datastore/settings.preferences_pb")
                 else BackupSettings.sanitizedForBackup(context)

@@ -143,6 +143,8 @@ fun BackupAndRestore(
     com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeSettingsKey, false)
   val (includeLogins, setIncludeLogins) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeLoginsKey, false)
+  val (autoIncludeLogins, setAutoIncludeLogins) =
+    com.aria.music.utils.rememberPreference(com.aria.music.constants.AutoBackupIncludeLoginsKey, false)
   val (lastBackup, _) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.LastBackupKey, 0L)
   val folderLauncher =
@@ -285,6 +287,13 @@ fun BackupAndRestore(
               onChange = {
                 if (autoFolder.isBlank()) folderLauncher.launch(null) else setAutoEnabled(it)
               },
+            )
+            BackupToggleRow(
+              title = "Auto backup: include logins",
+              subtitle = "Full backup. Also saves your Spotify and YouTube Music logins, so keep the folder private",
+              checked = autoIncludeLogins && includeSettings,
+              enabled = includeSettings,
+              onChange = setAutoIncludeLogins,
             )
             androidx.compose.foundation.layout.Row(
               verticalAlignment = Alignment.CenterVertically,
