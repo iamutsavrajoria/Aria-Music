@@ -56,9 +56,13 @@ constructor(
       runCatching {
         context.applicationContext.contentResolver.openOutputStream(uri)?.use {
           it.buffered().zipOutputStream().use { outputStream ->
-            if (context.dataStore[com.aria.music.constants.BackupIncludeSettingsKey] != false) {
-              (context.filesDir / "datastore" / SETTINGS_FILENAME).inputStream().buffered().use {
-                inputStream ->
+            if (context.dataStore[com.aria.music.constants.BackupIncludeSettingsKey] == true) {
+              val full = context.dataStore[com.aria.music.constants.BackupIncludeLoginsKey] == true
+              // A normal backup carries settings only; the logins go in only for a full backup.
+              val source =
+                if (full) context.filesDir / "datastore" / SETTINGS_FILENAME
+                else com.aria.music.utils.BackupSettings.sanitizedForBackup(context)
+              source.inputStream().buffered().use { inputStream ->
                 outputStream.putNextEntry(ZipEntry(SETTINGS_FILENAME))
                 inputStream.copyTo(outputStream)
               }
@@ -98,10 +102,9 @@ constructor(
                 SETTINGS_FILENAME -> {
                   Timber.tag("RESTORE").i("Restoring settings to datastore")
                   foundAny = true
-                  (context.filesDir / "datastore" / SETTINGS_FILENAME).outputStream().use {
-                    outputStream ->
-                    inputStream.copyTo(outputStream)
-                  }
+                  // Keeps this device's logins when the backup has none (a settings-only backup).
+                  val merged = com.aria.music.utils.BackupSettings.mergedForRestore(context, inputStream)
+                  merged.copyTo(context.filesDir / "datastore" / SETTINGS_FILENAME, overwrite = true)
                   java.io.File(context.filesDir, "clear_export_state").createNewFile()
                 }
                 InternalDatabase.DB_NAME -> {

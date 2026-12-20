@@ -141,6 +141,8 @@ fun BackupAndRestore(
     com.aria.music.utils.rememberPreference(com.aria.music.constants.AutoBackupEnabledKey, true)
   val (includeSettings, setIncludeSettings) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeSettingsKey, false)
+  val (includeLogins, setIncludeLogins) =
+    com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeLoginsKey, false)
   val (lastBackup, _) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.LastBackupKey, 0L)
   val folderLauncher =
@@ -202,7 +204,8 @@ fun BackupAndRestore(
               fontWeight = FontWeight.Bold,
             )
             Text(
-              if (includeSettings) "Playlists, history, stats and settings"
+              if (includeSettings && includeLogins) "Playlists, history, stats, settings and logins"
+              else if (includeSettings) "Playlists, history, stats and settings"
               else "Playlists, history and stats",
               style = MaterialTheme.typography.bodyMedium,
               color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -260,9 +263,16 @@ fun BackupAndRestore(
             )
             BackupToggleRow(
               title = "Settings and theme",
-              subtitle = "Also contains your Spotify and YouTube logins, so keep the file private",
+              subtitle = "Settings only. Your Spotify and YouTube Music accounts are not saved",
               checked = includeSettings,
               onChange = setIncludeSettings,
+            )
+            BackupToggleRow(
+              title = "Full backup: include logins",
+              subtitle = "Also saves your Spotify and YouTube Music logins, so keep the file private",
+              checked = includeLogins && includeSettings,
+              enabled = includeSettings,
+              onChange = setIncludeLogins,
             )
           }
 

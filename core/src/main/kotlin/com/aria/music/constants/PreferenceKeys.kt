@@ -903,6 +903,7 @@ val AutoBackupFolderKey = stringPreferencesKey("autoBackupFolder")
 val LastBackupKey = longPreferencesKey("lastBackupTime")
 val AutoBackupEnabledKey = booleanPreferencesKey("autoBackupEnabled")
 val BackupIncludeSettingsKey = booleanPreferencesKey("backupIncludeSettings")
+val BackupIncludeLoginsKey = booleanPreferencesKey("backupIncludeLogins")
 val GenreSourceKey = stringPreferencesKey("genreSource")
 
 /** Podcasts-tab rows switched off from their 3-dot menu, as a comma-separated list of row ids. */
