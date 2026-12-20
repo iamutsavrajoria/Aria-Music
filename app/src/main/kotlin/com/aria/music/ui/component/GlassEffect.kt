@@ -2,6 +2,8 @@
 package com.aria.music.ui.component
 
 import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.luminance
@@ -52,8 +55,8 @@ data class GlassEffectConfig(
    */
   fun isEnabledFor(component: GlassComponent): Boolean =
     globalEnabled &&
-      isGlassSupported() &&
-      !com.aria.music.utils.DeviceTier.lowEnd &&
+      // Android 11 and below have no real blur; they get the cheap frosted look, low-end or not.
+      (!isGlassSupported() || !com.aria.music.utils.DeviceTier.lowEnd) &&
       when (component) {
         GlassComponent.PLAYER -> playerEnabled
         GlassComponent.MINI_PLAYER -> miniPlayerEnabled
@@ -142,7 +145,7 @@ fun Modifier.liquidGlass(
   applyEdgeEffects: Boolean = true,
   blurRadiusDp: Float = config.blurRadius,
 ): Modifier {
-  if (!isGlassSupported()) return this
+  if (!isGlassSupported()) return frostedFallback(config, shape)
   val backdrop = LocalAppBackdrop.current
   val density = LocalDensity.current
   val resolutionScale = glassResolutionScale(blurRadiusDp)
@@ -198,4 +201,37 @@ fun Modifier.liquidGlass(
     },
     backdropScale = resolutionScale,
   )
+}
+
+/**
+ * Frosted look for Android 11 and below, where the real backdrop blur is unavailable: a mostly
+ * opaque tinted surface with a soft top sheen and a light edge. No blur is computed, so it costs
+ * nothing, and the opacity hides what is behind it the way a blur would.
+ */
+@Composable
+private fun Modifier.frostedFallback(config: GlassEffectConfig, shape: CornerBasedShape): Modifier {
+  val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
+  val tint =
+    if (config.surfaceTintColor.isSpecified) config.surfaceTintColor
+    else if (dark) Color(0xFF1A1A1E) else Color(0xFFF4F4F7)
+  val edge = if (dark) Color.White else Color.Black
+  return this.clip(shape)
+    .background(
+      androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(tint.copy(alpha = 0.86f), tint.copy(alpha = 0.74f))
+      )
+    )
+    .background(
+      androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = if (dark) 0.10f else 0.35f), Color.Transparent),
+        endY = 140f,
+      )
+    )
+    .border(
+      1.dp,
+      androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(edge.copy(alpha = 0.30f), edge.copy(alpha = 0.06f))
+      ),
+      shape,
+    )
 }

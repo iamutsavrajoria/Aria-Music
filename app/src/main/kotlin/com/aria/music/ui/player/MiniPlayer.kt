@@ -214,7 +214,7 @@ fun MiniPlayer(
     val glassConfig = LocalGlassEffectConfig.current
     val useGlass =
       (miniPlayerBackground == PlayerBackgroundStyle.LIQUID_GLASS ||
-        glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)) && isGlassSupported()
+        glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER))
 
     val contentColor =
       if (useGlass && glassConfig.textColor != androidx.compose.ui.graphics.Color.Unspecified)
@@ -317,7 +317,7 @@ private fun NewMiniPlayer(
   val glassConfig = LocalGlassEffectConfig.current
   val useGlass =
     (miniPlayerBackground == PlayerBackgroundStyle.LIQUID_GLASS ||
-      glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)) && isGlassSupported()
+      glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER))
   val bgTint =
     if (useGlass) Color.Transparent
     else if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh
@@ -730,7 +730,7 @@ private fun LegacyMiniPlayer(progressState: ProgressState, modifier: Modifier = 
   val glassConfig = LocalGlassEffectConfig.current
   val useGlass =
     (miniPlayerBackground == PlayerBackgroundStyle.LIQUID_GLASS ||
-      glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER)) && isGlassSupported()
+      glassConfig.isEnabledFor(GlassComponent.MINI_PLAYER))
   val bgTint =
     if (useGlass) Color.Transparent
     else if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainerHigh

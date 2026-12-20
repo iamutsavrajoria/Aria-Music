@@ -1192,7 +1192,7 @@ class MainActivity : ComponentActivity() {
         val baseBg = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
 
         val (liquidGlassGlobalEnabled) =
-          rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = android.os.Build.VERSION.SDK_INT >= 34)
+          rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = android.os.Build.VERSION.SDK_INT >= 34 || android.os.Build.VERSION.SDK_INT < 31)
         val (liquidGlassVibrancy) = rememberPreference(LiquidGlassVibrancyKey, defaultValue = 1f)
         val (liquidGlassBlurRadius) =
           rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 8f)
