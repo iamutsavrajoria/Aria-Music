@@ -30,7 +30,7 @@ data class MusicFlowPreferences(
         animatedBackground =
           preferences[MusicFlowAnimatedBackgroundKey]
             ?: preferences[CanvasThumbnailAnimationKey]
-            ?: true,
+            ?: !com.aria.music.utils.DeviceTier.lowEnd,
         lyrics = preferences[MusicFlowLyricsKey] ?: true,
         cellularPrefetch = preferences[MusicFlowCellularPrefetchKey] ?: true,
         hideRecent = preferences[MusicFlowHideRecentKey] ?: true,

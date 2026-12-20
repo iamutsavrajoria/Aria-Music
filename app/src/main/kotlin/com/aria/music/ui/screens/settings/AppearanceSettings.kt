@@ -231,7 +231,7 @@ fun AppearanceSettings(
   val (albumCanvasEnabled, onAlbumCanvasEnabledChange) =
     rememberPreference(
       key = com.aria.music.constants.AlbumCanvasEnabledKey,
-      defaultValue = true,
+      defaultValue = !com.aria.music.utils.DeviceTier.lowEnd,
     )
   val (showVolumeSlider, onShowVolumeSliderChange) =
     rememberPreference(com.aria.music.constants.ShowVolumeSliderKey, defaultValue = false)
@@ -285,7 +285,7 @@ fun AppearanceSettings(
   val (swipeSensitivity, onSwipeSensitivityChange) =
     rememberPreference(SwipeSensitivityKey, defaultValue = 0.73f)
   val (canvasThumbnailAnimation, onCanvasThumbnailAnimationChange) =
-    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
   val (rotatingThumbnail, onRotatingThumbnailChange) =
     rememberPreference(RotatingThumbnailKey, defaultValue = false)
   val (gridItemSize, onGridItemSizeChange) =

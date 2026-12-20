@@ -603,7 +603,7 @@ private fun ThumbnailItem(
 
   val dataSaverEnabled by rememberPreference(key = DataSaverEnabledKey, defaultValue = false)
   val canvasThumbnailAnimationPref by
-    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+    rememberPreference(CanvasThumbnailAnimationKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
   val canvasThumbnailAnimation = if (dataSaverEnabled) false else canvasThumbnailAnimationPref
 
   Box(

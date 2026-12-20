@@ -35,7 +35,7 @@ fun AmbientCanvasBackground(modifier: Modifier = Modifier) {
   val metadata = mediaMetadata ?: return
 
   val dataSaverEnabled by rememberPreference(key = DataSaverEnabledKey, defaultValue = false)
-  val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+  val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
   val enableCanvas = if (dataSaverEnabled) false else enableCanvasPref
 
   var canvasArtwork by remember(metadata.id) { mutableStateOf<CanvasArtwork?>(null) }

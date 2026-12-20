@@ -361,7 +361,7 @@ fun BottomSheetPlayer(
 
   val dataSaverEnabled by
     rememberPreference(key = com.aria.music.constants.DataSaverEnabledKey, defaultValue = false)
-  val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+  val enableCanvasPref by rememberPreference(CanvasThumbnailAnimationKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
   val enableCanvas = if (dataSaverEnabled || isEpisode) false else enableCanvasPref
 
   val shouldUseDarkButtonColors =

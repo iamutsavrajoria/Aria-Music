@@ -254,7 +254,7 @@ fun ContentSettings(
   val (ipVersion, onIpVersionChange) =
     rememberEnumPreference(IpVersionKey, defaultValue = IpVersion.AUTO)
   val (albumCanvasEnabled, onAlbumCanvasEnabledChange) =
-    rememberPreference(key = AlbumCanvasEnabledKey, defaultValue = true)
+    rememberPreference(key = AlbumCanvasEnabledKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
 
   var showPlaybackLogsDialog by rememberSaveable { mutableStateOf(false) }
   var showSuggestionSheet by rememberSaveable { mutableStateOf(false) }

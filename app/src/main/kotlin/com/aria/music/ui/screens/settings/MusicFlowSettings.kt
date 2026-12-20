@@ -47,7 +47,7 @@ fun MusicFlowSettings(
   scrollBehavior: TopAppBarScrollBehavior,
 ) {
   val scrollState = rememberScrollState()
-  val (inheritedCanvas) = rememberPreference(CanvasThumbnailAnimationKey, defaultValue = true)
+  val (inheritedCanvas) = rememberPreference(CanvasThumbnailAnimationKey, defaultValue = !com.aria.music.utils.DeviceTier.lowEnd)
 
   @Composable
   fun toggle(
