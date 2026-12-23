@@ -80,6 +80,13 @@ object RecommendationFeedback {
     }
   }
 
+  suspend fun clear(context: Context, notInterested: Boolean, interested: Boolean) {
+    context.dataStore.edit {
+      if (notInterested) it.remove(NotInterestedArtistsKey)
+      if (interested) it.remove(InterestedArtistsKey)
+    }
+  }
+
   fun List<SongItem>.withoutNotInterested(blocked: Set<String>): List<SongItem> =
     if (blocked.isEmpty()) this
     else filterNot { s -> s.artists.any { it.name.trim().lowercase() in blocked } }

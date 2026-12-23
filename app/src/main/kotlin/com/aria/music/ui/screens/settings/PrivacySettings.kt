@@ -3,6 +3,10 @@ package com.aria.music.ui.screens.settings
 import com.aria.music.ui.component.AriaSwitch
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.height
@@ -96,35 +100,80 @@ fun PrivacySettings(
   val resetScope = androidx.compose.runtime.rememberCoroutineScope()
   val resetContext = androidx.compose.ui.platform.LocalContext.current
 
+  var resetSearch by remember { mutableStateOf(true) }
+  var resetSpotifyTaste by remember { mutableStateOf(true) }
+  var resetSpotifyMatches by remember { mutableStateOf(true) }
+  var resetNotInterested by remember { mutableStateOf(true) }
+  var resetInterested by remember { mutableStateOf(true) }
+  val nothingSelected =
+    !(resetSearch || resetSpotifyTaste || resetSpotifyMatches || resetNotInterested || resetInterested)
+
   if (showResetRecommendationsDialog) {
     DefaultDialog(
       onDismiss = { showResetRecommendationsDialog = false },
       content = {
-        Text(
-          text =
-            "Clears your search suggestions, your Interested and Not interested choices, and the saved Spotify taste data and song matches that " +
-              "recommendations are built from, then Home is rebuilt from scratch. Your listening " +
-              "history, stats, likes and playlists are not touched.",
-          style = MaterialTheme.typography.bodyLarge,
-          modifier = Modifier.padding(horizontal = 18.dp),
-        )
+        Column(modifier = Modifier.padding(horizontal = 18.dp)) {
+          Text(
+            text = "Choose what to reset. Your listening history, stats, likes and playlists are never touched.",
+            style = MaterialTheme.typography.bodyMedium,
+          )
+          Spacer(Modifier.height(8.dp))
+          @Composable
+          fun ResetRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            ) {
+              Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Text(
+                  detail,
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+              Spacer(Modifier.width(12.dp))
+              androidx.compose.material3.Switch(checked = checked, onCheckedChange = onChange)
+            }
+          }
+          ResetRow("Search suggestions", "Your search history", resetSearch) { resetSearch = it }
+          ResetRow("Spotify taste", "Saved top artists and tracks, rebuilt later from Spotify", resetSpotifyTaste) {
+            resetSpotifyTaste = it
+          }
+          ResetRow("Spotify song matches", "Automatic matches only, ones you fixed by hand stay", resetSpotifyMatches) {
+            resetSpotifyMatches = it
+          }
+          ResetRow("Not interested choices", "Hidden artists come back to Home", resetNotInterested) {
+            resetNotInterested = it
+          }
+          ResetRow("Interested choices", "Boosted artists go back to normal", resetInterested) {
+            resetInterested = it
+          }
+        }
       },
       buttons = {
         TextButton(onClick = { showResetRecommendationsDialog = false }) {
           Text(text = stringResource(android.R.string.cancel))
         }
         TextButton(
+          enabled = !nothingSelected,
           onClick = {
             showResetRecommendationsDialog = false
-            database.query { clearSearchHistory() }
+            if (resetSearch) database.query { clearSearchHistory() }
+            val doTaste = resetSpotifyTaste
+            val doMatches = resetSpotifyMatches
+            val doNot = resetNotInterested
+            val doInt = resetInterested
             resetScope.launch {
               runCatching {
-                com.aria.music.spotify.SpotifyProfileCache.clearAllPersisted(resetContext)
-                com.aria.app.spotify.SpotifyMatchStore.clearAutomatic()
-                com.aria.music.utils.RecommendationFeedback.clear(resetContext)
+                if (doTaste) com.aria.music.spotify.SpotifyProfileCache.clearAllPersisted(resetContext)
+                if (doMatches) com.aria.app.spotify.SpotifyMatchStore.clearAutomatic()
+                if (doNot || doInt) {
+                  com.aria.music.utils.RecommendationFeedback.clear(resetContext, doNot, doInt)
+                }
               }
               android.widget.Toast
-                .makeText(resetContext, "Recommendations reset", android.widget.Toast.LENGTH_SHORT)
+                .makeText(resetContext, "Reset done", android.widget.Toast.LENGTH_SHORT)
                 .show()
             }
           },
