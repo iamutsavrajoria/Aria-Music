@@ -183,6 +183,15 @@ fun HomeScreen(
 
   val rows = rememberHomeRows(navController, snackbarHostState, viewModel, spotifyViewModel)
 
+  // The area rows are for people who have not signed in. After a YouTube Music or Spotify login,
+  // Home goes back to the usual personal layout.
+  val (ytCookie, _) =
+    rememberPreference(com.aria.music.constants.InnerTubeCookieKey, "")
+  val ytLoggedIn = remember(ytCookie) { "SAPISID" in com.music.innertube.utils.parseCookieString(ytCookie) }
+  val spotifyIn by spotifyViewModel.isLoggedIn.collectAsState()
+  val areaHome = !ytLoggedIn && spotifyIn != true
+  val areaRowIds = remember { setOf("region_trending", "region_charts", "global_charts", "region_new") }
+
   // Area rows: country and global charts and songs for the user's state. Location is optional.
   val regionContext = LocalContext.current
   val regionScope = androidx.compose.runtime.rememberCoroutineScope()
@@ -195,7 +204,7 @@ fun HomeScreen(
       hasLocation = granted
       regionScope.launch { com.aria.music.utils.RegionalHome.ensureLoaded(regionContext, force = true) }
     }
-  LaunchedEffect(Unit) { com.aria.music.utils.RegionalHome.ensureLoaded(regionContext) }
+  LaunchedEffect(areaHome) { if (areaHome) com.aria.music.utils.RegionalHome.ensureLoaded(regionContext) }
   // Spotify's top artists help the taste engine while Aria is still learning.
   val spotifyRowsState by spotifyViewModel.rows.collectAsState()
   LaunchedEffect(spotifyRowsState) {
@@ -271,7 +280,7 @@ fun HomeScreen(
           )
         }
       }
-      if (!hasLocation && !locationPromptHidden) {
+      if (areaHome && !hasLocation && !locationPromptHidden) {
         item(key = "location_prompt") {
           LocationPromptCard(
             onAllow = { locationLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) },
@@ -286,6 +295,7 @@ fun HomeScreen(
       item(key = "wrapped_window") { WrappedWindowCard(navController, viewModel.database, Modifier.animateItem()) }
 
       orderedIds.forEach { id ->
+        if (id in areaRowIds && !areaHome) return@forEach
         if (id == "disc") {
           val songs = heroSongs.take(10)
           if (songs.isNotEmpty()) {
