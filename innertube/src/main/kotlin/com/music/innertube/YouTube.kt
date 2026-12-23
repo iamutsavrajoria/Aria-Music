@@ -1630,7 +1630,8 @@ object YouTube {
     LibraryPage(items = items, continuation = null)
   }
 
-  suspend fun getChartsPage(continuation: String? = null): Result<ChartsPage> = runCatching {
+  /** [country] is a two-letter code for that country's charts, or "ZZ" for the global charts. */
+  suspend fun getChartsPage(continuation: String? = null, country: String? = null): Result<ChartsPage> = runCatching {
     val response =
       innerTube
         .browse(
@@ -1638,6 +1639,7 @@ object YouTube {
           browseId = "FEmusic_charts",
           params = "ggMGCgQIgAQ%3D",
           continuation = continuation,
+          countryCode = country,
         )
         .body<BrowseResponse>()
 

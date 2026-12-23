@@ -212,6 +212,7 @@ fun rememberHomeRows(
   val newReleaseSongs by viewModel.newReleaseSongs.collectAsState()
   val newReleaseAlbums by viewModel.newReleaseAlbums.collectAsState()
   val learningDay by viewModel.learningDay.collectAsState()
+  val regional by com.aria.music.utils.RegionalHome.state.collectAsState()
   val spotifyRows by spotifyViewModel.rows.collectAsState()
   val spotifySearched by spotifyViewModel.searchedPlaylists.collectAsState()
   // Changes each time the app opens, so the random picks differ.
@@ -236,6 +237,7 @@ fun rememberHomeRows(
     newReleaseSongs,
     newReleaseAlbums,
     learningDay,
+    regional,
     spotifyRows,
     spotifySearched,
     playerConnection,
@@ -643,10 +645,27 @@ fun rememberHomeRows(
         )
       }
 
+    // Area rows: all YouTube Music, so they fill Home even without a login.
+    val placeName = regional.state?.takeIf { it.isNotBlank() } ?: regional.countryName
+    val regionTrendingEntries = ytSongEntries("rt", regional.trending)
+    val regionChartEntries = ytSongEntries("rc", regional.countryCharts)
+    val globalChartEntries = ytSongEntries("gc", regional.globalCharts)
+    val regionNewEntries = ytSongEntries("rn", regional.fresh)
+
     fun songsPlayAll(title: String, songs: List<Song>) = { play(title, songs.map(::songMeta)) }
     fun ytPlayAll(title: String, songs: List<SongItem>) = { play(title, songs.map { it.toMediaMetadata() }) }
 
     listOf(
+      HomeRowData("region_trending", "Trending in ${placeName ?: "your area"}", null, HomeRowStyle.SquarePlay,
+        regionTrendingEntries, playAll = ytPlayAll("Trending", regional.trending), homeLimit = 20, isSongList = true),
+      HomeRowData("region_charts", "Top songs in ${regional.countryName ?: "your country"}", "YouTube Music charts",
+        HomeRowStyle.SquarePlay, regionChartEntries,
+        playAll = ytPlayAll("Country charts", regional.countryCharts), homeLimit = 20, isSongList = true),
+      HomeRowData("global_charts", "Top songs worldwide", "YouTube Music global charts", HomeRowStyle.SquarePlay,
+        globalChartEntries, playAll = ytPlayAll("Global charts", regional.globalCharts), homeLimit = 20,
+        isSongList = true),
+      HomeRowData("region_new", "New in ${placeName ?: "your area"}", null, HomeRowStyle.SquarePlay,
+        regionNewEntries, playAll = ytPlayAll("New songs", regional.fresh), homeLimit = 20, isSongList = true),
       HomeRowData(
         "keep_listening", "Keep Listening", null, HomeRowStyle.Compact2, keepEntries,
         playAll = if (keepSource.isNotEmpty()) songsPlayAll("Keep Listening", keepSource) else null,

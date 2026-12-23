@@ -13,6 +13,10 @@ object HomeLayout {
   val groups =
     listOf(
       Group("disc", "Disc Carousel", "The spinning records at the top", "main"),
+      Group("region_trending", "Trending In Your Area", "Songs for your state or country", "main"),
+      Group("region_charts", "Country Charts", "YouTube Music's top songs in your country", "main"),
+      Group("global_charts", "Global Charts", "YouTube Music's top songs worldwide", "main"),
+      Group("region_new", "New In Your Area", "Fresh songs for your state or country", "main"),
       Group("keep_listening", "Keep Listening", "Pick up where you left off", "main"),
       Group("top_tracks", "Top Tracks", "The songs you play most", "main"),
       Group("top_artists", "Top Artists", "The artists you play most", "main"),
@@ -31,8 +35,8 @@ object HomeLayout {
   private val mainIds = groups.filter { it.source == "main" }.map { it.id }.toSet()
   private val balancedOn =
     setOf(
-      "disc", "keep_listening", "top_tracks", "top_artists", "your_playlists", "mfy_spotify",
-      "mfy_youtube", "rec_songs", "new_releases",
+      "disc", "region_trending", "region_charts", "global_charts", "keep_listening", "top_tracks", "top_artists",
+      "your_playlists", "mfy_spotify", "mfy_youtube", "rec_songs", "new_releases",
     )
   private val minimalOn = setOf("disc", "keep_listening", "top_tracks", "mfy_spotify", "mfy_youtube")
 
@@ -67,8 +71,14 @@ object HomeLayout {
       val bits = part.split(":")
       if (bits.size == 2 && groups.any { it.id == bits[0] }) seen[bits[0]] = bits[1] == "1"
     }
-    groups.forEach { if (it.id !in seen) seen[it.id] = it.id in mainIds }
-    return seen.map { Entry(it.key, it.value) }
+    // Sections added later: the area rows go right under the discs, anything else at the end.
+    val missing = groups.filter { it.id !in seen }
+    val result = seen.map { Entry(it.key, it.value) }.toMutableList()
+    val areaIds = missing.map { it.id }.filter { it.startsWith("region_") || it.startsWith("global_") }
+    val discAt = result.indexOfFirst { it.id == "disc" }
+    areaIds.forEachIndexed { i, id -> result.add(if (discAt >= 0) discAt + 1 + i else result.size, Entry(id, true)) }
+    missing.filter { it.id !in areaIds }.forEach { result.add(Entry(it.id, it.id in mainIds)) }
+    return result
   }
 
   fun encode(entries: List<Entry>): String =

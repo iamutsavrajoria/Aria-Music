@@ -53,6 +53,7 @@ import com.aria.music.ui.component.LocalMenuState
 import com.aria.music.ui.menu.YouTubeSongMenu
 import com.aria.music.utils.rememberPreference
 import com.aria.music.viewmodels.HomeViewModel
+import kotlinx.coroutines.launch
 import com.aria.music.viewmodels.SpotifyHomeRow
 import com.aria.music.ui.component.glassCard
 import com.aria.music.viewmodels.SpotifyHomeViewModel
@@ -181,6 +182,20 @@ fun HomeScreen(
   val isOffline = com.aria.music.ui.component.rememberIsOffline()
 
   val rows = rememberHomeRows(navController, snackbarHostState, viewModel, spotifyViewModel)
+
+  // Area rows: country and global charts and songs for the user's state. Location is optional.
+  val regionContext = LocalContext.current
+  val regionScope = androidx.compose.runtime.rememberCoroutineScope()
+  var hasLocation by remember { androidx.compose.runtime.mutableStateOf(com.aria.music.utils.RegionalHome.hasLocationPermission(regionContext)) }
+  var locationPromptHidden by remember { androidx.compose.runtime.mutableStateOf(com.aria.music.utils.RegionalHome.isPromptHidden(regionContext)) }
+  val locationLauncher =
+    androidx.activity.compose.rememberLauncherForActivityResult(
+      androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+      hasLocation = granted
+      regionScope.launch { com.aria.music.utils.RegionalHome.ensureLoaded(regionContext, force = true) }
+    }
+  LaunchedEffect(Unit) { com.aria.music.utils.RegionalHome.ensureLoaded(regionContext) }
   // Spotify's top artists help the taste engine while Aria is still learning.
   val spotifyRowsState by spotifyViewModel.rows.collectAsState()
   LaunchedEffect(spotifyRowsState) {
@@ -251,6 +266,18 @@ fun HomeScreen(
             onRetry = {
               viewModel.refresh()
               spotifyViewModel.refresh()
+            },
+            modifier = Modifier.animateItem(),
+          )
+        }
+      }
+      if (!hasLocation && !locationPromptHidden) {
+        item(key = "location_prompt") {
+          LocationPromptCard(
+            onAllow = { locationLauncher.launch(android.Manifest.permission.ACCESS_COARSE_LOCATION) },
+            onNotNow = {
+              com.aria.music.utils.RegionalHome.hidePrompt(regionContext)
+              locationPromptHidden = true
             },
             modifier = Modifier.animateItem(),
           )
@@ -335,6 +362,30 @@ fun HomeScreen(
         }
       }
       item(key = "home_end") { Spacer(Modifier.height(16.dp)) }
+    }
+  }
+}
+
+/** Asks once for the approximate location so Home can show music for the user's state and country. */
+@Composable
+private fun LocationPromptCard(onAllow: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+  val shape = RoundedCornerShape(22.dp)
+  androidx.compose.foundation.layout.Column(
+    modifier = modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth().glassCard(shape).padding(18.dp),
+  ) {
+    Text("Music from your area", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Text(
+      "Allow approximate location to see trending songs and charts for your state and country. " +
+        "It is only used on this phone to pick the region. Without it, Aria uses your SIM or phone region.",
+      style = MaterialTheme.typography.bodySmall,
+      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(14.dp))
+    androidx.compose.material3.Button(onClick = onAllow, modifier = Modifier.fillMaxWidth().height(48.dp)) {
+      Text("Allow location", fontWeight = FontWeight.Bold)
+    }
+    androidx.compose.material3.TextButton(onClick = onNotNow, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+      Text("Not now", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
   }
 }
