@@ -73,6 +73,11 @@ fun GlassEffectSettings(
 ) {
   val (globalEnabled, onGlobalEnabledChange) =
     rememberPreference(LiquidGlassGlobalEnabledKey, defaultValue = android.os.Build.VERSION.SDK_INT >= 34 || android.os.Build.VERSION.SDK_INT < 31)
+  val (gyro, onGyroChange) =
+    rememberPreference(
+      com.aria.music.constants.LiquidGlassGyroKey,
+      defaultValue = !com.aria.music.utils.DeviceTier.lowEnd,
+    )
   val (vibrancy, onVibrancyChange) = rememberPreference(LiquidGlassVibrancyKey, defaultValue = 1f)
   val (blurRadius, onBlurRadiusChange) =
     rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 8f)
@@ -169,6 +174,26 @@ fun GlassEffectSettings(
               )
             },
             onClick = { onGlobalEnabledChange(!globalEnabled) },
+          ),
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.check),
+            title = { Text("Light follows your tilt") },
+            description = { Text("The glass highlight moves as you tilt the phone, like real glass") },
+            trailingContent = {
+              AriaSwitch(
+                checked = gyro,
+                onCheckedChange = onGyroChange,
+                enabled = true,
+                thumbContent = {
+                  Icon(
+                    painter = painterResource(id = if (gyro) R.drawable.check else R.drawable.close),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onGyroChange(!gyro) },
           ),
         ),
     )

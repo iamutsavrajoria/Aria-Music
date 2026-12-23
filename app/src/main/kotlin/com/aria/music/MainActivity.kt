@@ -25,6 +25,8 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
@@ -1295,6 +1297,13 @@ class MainActivity : ComponentActivity() {
           if (lanSyncEnabled) lanSyncManager.start() else lanSyncManager.stop()
         }
 
+        val (glassGyro) =
+          rememberPreference(
+            com.aria.music.constants.LiquidGlassGyroKey,
+            defaultValue = !com.aria.music.utils.DeviceTier.lowEnd,
+          )
+        com.aria.music.ui.component.GlassTiltEffect(enabled = glassGyro)
+
         CompositionLocalProvider(
           LocalHapticFeedback provides customHapticFeedback,
           LocalGlassEffectConfig provides glassEffectConfig,
@@ -1742,11 +1751,13 @@ class MainActivity : ComponentActivity() {
                     if (currentRouteIndex == -1 || currentRouteIndex > previousRouteIndex)
                       slideInHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         it / 8
-                      } + fadeIn(tween(400, easing = EmphasizedEasing))
+                      } + fadeIn(tween(400, easing = EmphasizedEasing)) +
+                        scaleIn(tween(400, easing = EmphasizedEasing), initialScale = 0.94f)
                     else
                       slideInHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         -it / 8
-                      } + fadeIn(tween(400, easing = EmphasizedEasing))
+                      } + fadeIn(tween(400, easing = EmphasizedEasing)) +
+                        scaleIn(tween(400, easing = EmphasizedEasing), initialScale = 0.94f)
                   },
                   exitTransition = {
                     val currentRouteIndex = navigationItems.indexOfFirst {
@@ -1759,11 +1770,13 @@ class MainActivity : ComponentActivity() {
                     if (targetRouteIndex == -1 || targetRouteIndex > currentRouteIndex)
                       slideOutHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         -it / 8
-                      } + fadeOut(tween(400, easing = EmphasizedEasing))
+                      } + fadeOut(tween(300, easing = EmphasizedEasing)) +
+                        scaleOut(tween(400, easing = EmphasizedEasing), targetScale = 0.97f)
                     else
                       slideOutHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         it / 8
-                      } + fadeOut(tween(400, easing = EmphasizedEasing))
+                      } + fadeOut(tween(300, easing = EmphasizedEasing)) +
+                        scaleOut(tween(400, easing = EmphasizedEasing), targetScale = 0.97f)
                   },
                   popEnterTransition = {
                     val currentRouteIndex = navigationItems.indexOfFirst {
@@ -1776,11 +1789,13 @@ class MainActivity : ComponentActivity() {
                     if (previousRouteIndex != -1 && previousRouteIndex < currentRouteIndex)
                       slideInHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         it / 8
-                      } + fadeIn(tween(400, easing = EmphasizedEasing))
+                      } + fadeIn(tween(400, easing = EmphasizedEasing)) +
+                        scaleIn(tween(400, easing = EmphasizedEasing), initialScale = 0.94f)
                     else
                       slideInHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         -it / 8
-                      } + fadeIn(tween(400, easing = EmphasizedEasing))
+                      } + fadeIn(tween(400, easing = EmphasizedEasing)) +
+                        scaleIn(tween(400, easing = EmphasizedEasing), initialScale = 0.94f)
                   },
                   popExitTransition = {
                     val currentRouteIndex = navigationItems.indexOfFirst {
@@ -1793,11 +1808,13 @@ class MainActivity : ComponentActivity() {
                     if (currentRouteIndex != -1 && currentRouteIndex < targetRouteIndex)
                       slideOutHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         -it / 8
-                      } + fadeOut(tween(400, easing = EmphasizedEasing))
+                      } + fadeOut(tween(300, easing = EmphasizedEasing)) +
+                        scaleOut(tween(400, easing = EmphasizedEasing), targetScale = 0.97f)
                     else
                       slideOutHorizontally(animationSpec = tween(400, easing = EmphasizedEasing)) {
                         it / 8
-                      } + fadeOut(tween(400, easing = EmphasizedEasing))
+                      } + fadeOut(tween(300, easing = EmphasizedEasing)) +
+                        scaleOut(tween(400, easing = EmphasizedEasing), targetScale = 0.97f)
                   },
                   modifier =
                     Modifier.layerBackdrop(appBackdrop)

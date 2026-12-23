@@ -161,6 +161,7 @@ inline fun ListItem(
             },
         )
         .then(modifier)
+        .pressScale()
         .height(ListItemHeight),
   ) {
     Box(
@@ -306,9 +307,9 @@ fun GridItem(
   Column(
     modifier =
       if (fillMaxWidth) {
-        modifier.padding(12.dp).fillMaxWidth()
+        modifier.pressScale().padding(12.dp).fillMaxWidth()
       } else {
-        modifier.padding(12.dp).width(gridHeight * thumbnailRatio)
+        modifier.pressScale().padding(12.dp).width(gridHeight * thumbnailRatio)
       },
   ) {
     BoxWithConstraints(

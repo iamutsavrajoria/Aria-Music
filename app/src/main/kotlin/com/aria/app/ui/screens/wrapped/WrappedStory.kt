@@ -157,19 +157,54 @@ fun WrappedScreen(
 
       BackHandler { navController.navigateUp() }
 
-      // Background music: the year's top song, stopped when leaving.
+      // Background music: the year's top song, played by Wrapped's own player so the main player,
+      // its queue and its notification are never touched.
+      val wrappedPlayer = remember { android.media.MediaPlayer() }
+      var musicReady by remember { androidx.compose.runtime.mutableStateOf(false) }
+      LaunchedEffect(Unit) { playerConnection?.pause() }
       LaunchedEffect(data.topSong) {
-        val top = data.topSong
-        if (top != null && playerConnection != null) {
-          if (playerConnection.mediaMetadata.value?.id != top.id) {
-            playerConnection.playQueue(
-              YouTubeQueue(WatchEndpoint(top.id), preloadItem = top.toMediaMetadata()),
-            )
+        val top = data.topSong ?: return@LaunchedEffect
+        val cm =
+          context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE)
+            as? android.net.ConnectivityManager ?: return@LaunchedEffect
+        val playback =
+          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.aria.music.utils.YTPlayerUtils.playerResponseForPlayback(
+                videoId = top.id,
+                audioQuality = com.aria.music.constants.AudioQuality.AUTO,
+                connectivityManager = cm,
+              )
+              .getOrNull()
+          } ?: return@LaunchedEffect
+        runCatching {
+          wrappedPlayer.reset()
+          wrappedPlayer.setAudioAttributes(
+            android.media.AudioAttributes.Builder()
+              .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+              .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+              .build(),
+          )
+          wrappedPlayer.setDataSource(
+            context,
+            android.net.Uri.parse(playback.streamUrl),
+            playback.headers ?: emptyMap(),
+          )
+          wrappedPlayer.isLooping = true
+          wrappedPlayer.setOnPreparedListener {
+            musicReady = true
+            it.start()
           }
+          wrappedPlayer.prepareAsync()
+        }
+      }
+      LaunchedEffect(paused, musicReady) {
+        if (!musicReady) return@LaunchedEffect
+        runCatching {
+          if (paused) wrappedPlayer.pause() else if (!wrappedPlayer.isPlaying) wrappedPlayer.start()
         }
       }
       androidx.compose.runtime.DisposableEffect(Unit) {
-        onDispose { playerConnection?.pause() }
+        onDispose { runCatching { wrappedPlayer.release() } }
       }
 
       LaunchedEffect(slide, paused) {

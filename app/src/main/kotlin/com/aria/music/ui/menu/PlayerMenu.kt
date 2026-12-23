@@ -892,6 +892,10 @@ fun PlayerMenu(
                     artistNames,
                   )
                   android.widget.Toast.makeText(context, "Got it, you'll see less like this", android.widget.Toast.LENGTH_SHORT).show()
+                  // Skip it right away if it is the song that is playing.
+                  if (playerConnection.mediaMetadata.value?.id == mediaMetadata.id) {
+                    playerConnection.seekToNext()
+                  }
                 }
               },
             ),

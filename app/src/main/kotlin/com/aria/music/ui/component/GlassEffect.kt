@@ -189,7 +189,18 @@ fun Modifier.liquidGlass(
         )
       }
     },
-    highlight = if (applyEdgeEffects) ({ Highlight.Default }) else null,
+    highlight =
+      if (applyEdgeEffects)
+        ({
+          // The light on the rim follows the phone's tilt (see GlassTilt).
+          Highlight(
+            style =
+              com.aria.music.ui.component.backdrop.highlight.HighlightStyle.Default(
+                angle = GlassTilt.angle,
+              ),
+          )
+        })
+      else null,
     shadow = if (applyEdgeEffects) ({ Shadow.Default }) else null,
     onDrawSurface = {
       if (config.surfaceOpacity > 0f) {

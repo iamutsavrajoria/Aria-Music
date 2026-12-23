@@ -2,7 +2,29 @@ package com.aria.music.ui.component
 
 import android.os.Build
 import android.view.WindowManager
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -63,8 +85,37 @@ fun SleepTimerDialog(
   onDismiss: () -> Unit,
   onStart: (minutes: Int) -> Unit,
 ) {
-  var minutes by remember { mutableFloatStateOf(30f) }
-  val chosen = minutes.toInt()
+  val scope = rememberCoroutineScope()
+  val haptics = LocalHapticFeedback.current
+  val minutesAnim = remember { Animatable(30f) }
+  val minutes = minutesAnim.value
+  val chosen = ((minutes / SLEEP_STEP).toInt() * SLEEP_STEP + if (minutes % SLEEP_STEP >= SLEEP_STEP / 2f) SLEEP_STEP else 0)
+    .coerceIn(SLEEP_MIN, SLEEP_MAX)
+  var lastChosen by remember { mutableFloatStateOf(30f) }
+  var shown by remember { mutableStateOf(false) }
+  LaunchedEffect(Unit) { shown = true }
+  val enter by animateFloatAsState(
+    if (shown) 1f else 0f,
+    spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+    label = "sleepEnter",
+  )
+  val bob by rememberInfiniteTransition(label = "sleepBob").animateFloat(
+    initialValue = -3f,
+    targetValue = 3f,
+    animationSpec = infiniteRepeatable(tween(1800), RepeatMode.Reverse),
+    label = "bob",
+  )
+  LaunchedEffect(chosen) {
+    if (chosen.toFloat() != lastChosen) {
+      lastChosen = chosen.toFloat()
+      haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+  }
+  fun Modifier.stagger(i: Int): Modifier = graphicsLayer {
+    val t = ((enter - i * 0.07f) / (1f - i * 0.07f)).coerceIn(0f, 1f)
+    alpha = t
+    translationY = (1f - t) * 28.dp.toPx()
+  }
   val glass = useGlassSurfaces()
   val shape = RoundedCornerShape(32.dp)
   val pill = RoundedCornerShape(percent = 50)
@@ -91,7 +142,13 @@ fun SleepTimerDialog(
             else Modifier
           )
           .glassCard(shape, tint = MaterialTheme.colorScheme.surfaceContainerHigh.takeIf { !glass })
-          .padding(horizontal = 22.dp, vertical = 24.dp),
+          .padding(horizontal = 22.dp, vertical = 24.dp)
+          .graphicsLayer {
+            val sc = 0.86f + 0.14f * enter
+            scaleX = sc
+            scaleY = sc
+            alpha = enter.coerceIn(0f, 1f)
+          },
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -100,36 +157,53 @@ fun SleepTimerDialog(
           painter = painterResource(R.drawable.bedtime),
           contentDescription = null,
           tint = MaterialTheme.colorScheme.primary,
-          modifier = Modifier.size(32.dp),
+          modifier = Modifier.size(32.dp).stagger(0).graphicsLayer { translationY = bob.dp.toPx() },
         )
-        Text("Sleep timer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        Text(
-          sleepLabel(chosen),
-          style = MaterialTheme.typography.displaySmall,
-          fontWeight = FontWeight.Bold,
-          color = MaterialTheme.colorScheme.primary,
-          textAlign = TextAlign.Center,
-        )
+        Text("Sleep timer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.stagger(1))
+        AnimatedContent(
+          targetState = chosen,
+          transitionSpec = {
+            val up = targetState > initialState
+            (slideInVertically(spring(stiffness = Spring.StiffnessMediumLow)) { if (up) it / 2 else -it / 2 } +
+                fadeIn(tween(160))) togetherWith
+              (slideOutVertically(spring(stiffness = Spring.StiffnessMediumLow)) { if (up) -it / 2 else it / 2 } +
+                fadeOut(tween(120)))
+          },
+          modifier = Modifier.stagger(2),
+          label = "sleepValue",
+        ) { value ->
+          Text(
+            sleepLabel(value),
+            style = MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Center,
+          )
+        }
         Slider(
           value = minutes,
-          onValueChange = { minutes = it },
+          onValueChange = { v -> scope.launch { minutesAnim.snapTo(v) } },
           valueRange = SLEEP_MIN.toFloat()..SLEEP_MAX.toFloat(),
           steps = (SLEEP_MAX - SLEEP_MIN) / SLEEP_STEP - 1,
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().stagger(3),
         )
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Row(modifier = Modifier.fillMaxWidth().stagger(3), horizontalArrangement = Arrangement.SpaceBetween) {
           Text("5 min", style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.7f))
           Text("2 h", style = MaterialTheme.typography.labelSmall, color = contentColor.copy(alpha = 0.7f))
         }
         FlowRow(
-          modifier = Modifier.fillMaxWidth(),
+          modifier = Modifier.fillMaxWidth().stagger(4),
           horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
           verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
           presets.forEach { m ->
             FilterChip(
               selected = chosen == m,
-              onClick = { minutes = m.toFloat() },
+              onClick = {
+                scope.launch {
+                  minutesAnim.animateTo(m.toFloat(), spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium))
+                }
+              },
               label = { Text(sleepLabel(m), style = MaterialTheme.typography.labelLarge) },
             )
           }
@@ -140,7 +214,7 @@ fun SleepTimerDialog(
             onStart(chosen)
           },
           shape = pill,
-          modifier = Modifier.fillMaxWidth().height(50.dp),
+          modifier = Modifier.fillMaxWidth().height(50.dp).stagger(5),
         ) {
           Text("Start ${sleepLabel(chosen)}", fontWeight = FontWeight.SemiBold)
         }
@@ -150,7 +224,7 @@ fun SleepTimerDialog(
             onStart(-1)
           },
           shape = pill,
-          modifier = Modifier.fillMaxWidth().height(46.dp),
+          modifier = Modifier.fillMaxWidth().height(46.dp).stagger(6),
         ) {
           Text("End of this song")
         }
