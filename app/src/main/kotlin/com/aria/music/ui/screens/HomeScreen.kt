@@ -207,12 +207,15 @@ fun HomeScreen(
   LaunchedEffect(areaHome) { if (areaHome) com.aria.music.utils.RegionalHome.ensureLoaded(regionContext) }
   // Spotify's top artists help the taste engine while Aria is still learning.
   val spotifyRowsState by spotifyViewModel.rows.collectAsState()
-  LaunchedEffect(spotifyRowsState) {
+  // Artists marked "Interested" in the player menu pull the recommendations towards them.
+  val interestedArtists by com.aria.music.utils.RecommendationFeedback.interestedArtists.collectAsState()
+  LaunchedEffect(spotifyRowsState, interestedArtists) {
     val names =
-      spotifyRowsState
-        .filter { it.kind == com.aria.music.viewmodels.SpotifyHomeRow.Kind.TOP_ARTISTS }
-        .flatMap { it.tiles }
-        .map { it.title }
+      (spotifyRowsState
+          .filter { it.kind == com.aria.music.viewmodels.SpotifyHomeRow.Kind.TOP_ARTISTS }
+          .flatMap { it.tiles }
+          .map { it.title } + interestedArtists)
+        .distinct()
     if (names.isNotEmpty()) viewModel.setExternalArtists(names)
   }
   val topLocalForSearch by viewModel.topLocalArtists.collectAsState()

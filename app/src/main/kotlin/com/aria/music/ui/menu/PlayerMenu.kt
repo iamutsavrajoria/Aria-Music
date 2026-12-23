@@ -838,6 +838,70 @@ fun PlayerMenu(
     item { Spacer(modifier = Modifier.height(12.dp)) }
 
     item {
+      val feedbackScope = androidx.compose.runtime.rememberCoroutineScope()
+      val artistNames = mediaMetadata.artists.map { it.name }
+      val notInterestedNow by
+        com.aria.music.utils.RecommendationFeedback.notInterestedArtists.collectAsState()
+      val interestedNow by
+        com.aria.music.utils.RecommendationFeedback.interestedArtists.collectAsState()
+      val isNotInterested =
+        artistNames.isNotEmpty() && artistNames.all { it.trim().lowercase() in notInterestedNow }
+      val isInterested =
+        artistNames.isNotEmpty() && artistNames.all { n -> interestedNow.any { it.equals(n.trim(), ignoreCase = true) } }
+      Material3MenuGroup(
+        items =
+          listOf(
+            Material3MenuItemData(
+              title = { Text(text = if (isInterested) "Interested ✓" else "Interested") },
+              description = { Text(text = "Show me more like this") },
+              icon = {
+                Icon(
+                  painter = painterResource(R.drawable.thumb_up_like),
+                  contentDescription = null,
+                  modifier = Modifier.size(24.dp),
+                )
+              },
+              onClick = {
+                feedbackScope.launch {
+                  com.aria.music.utils.RecommendationFeedback.markInterested(
+                    context,
+                    mediaMetadata.id,
+                    artistNames,
+                  )
+                  android.widget.Toast.makeText(context, "Got it, you'll see more like this", android.widget.Toast.LENGTH_SHORT).show()
+                }
+              },
+            ),
+            Material3MenuItemData(
+              title = { Text(text = if (isNotInterested) "Not interested ✓" else "Not interested") },
+              description = { Text(text = "Show me less like this") },
+              icon = {
+                Icon(
+                  painter = painterResource(R.drawable.thumb_down),
+                  contentDescription = null,
+                  modifier = Modifier.size(24.dp),
+                )
+              },
+              onClick = {
+                feedbackScope.launch {
+                  com.aria.music.utils.RecommendationFeedback.markNotInterested(
+                    context,
+                    mediaMetadata.id,
+                    mediaMetadata.title,
+                    mediaMetadata.thumbnailUrl.orEmpty(),
+                    artistNames,
+                  )
+                  android.widget.Toast.makeText(context, "Got it, you'll see less like this", android.widget.Toast.LENGTH_SHORT).show()
+                }
+              },
+            ),
+          ),
+      )
+    }
+
+    item { Spacer(modifier = Modifier.height(12.dp)) }
+
+    item {
       Material3MenuGroup(
         items =
           listOf(

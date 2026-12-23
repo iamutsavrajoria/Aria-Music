@@ -126,6 +126,8 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
     }
     Timber.plant(com.aria.music.utils.LogBuffer.Tree())
 
+    com.aria.music.utils.RecommendationFeedback.startSync(this, applicationScope)
+
     applicationScope.launch(Dispatchers.IO) {
       cachedCoilCacheSize =
         dataStore.data

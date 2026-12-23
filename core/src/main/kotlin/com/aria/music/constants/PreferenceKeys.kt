@@ -886,6 +886,8 @@ val CustomFontPathKey = androidx.datastore.preferences.core.stringPreferencesKey
 val BlockedArtistsKey =
   androidx.datastore.preferences.core.stringSetPreferencesKey("blockedArtists")
 val DislikedSongsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("dislikedSongs")
+val NotInterestedArtistsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("notInterestedArtists")
+val InterestedArtistsKey = androidx.datastore.preferences.core.stringSetPreferencesKey("interestedArtists")
 
 val EnableBitPerfectUsbDacKey = booleanPreferencesKey("enable_bit_perfect_usb_dac")
 val UsbDacVolumeModeKey = stringPreferencesKey("usb_dac_volume_mode")

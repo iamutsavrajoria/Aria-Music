@@ -102,7 +102,7 @@ fun PrivacySettings(
       content = {
         Text(
           text =
-            "Clears your search suggestions and the saved Spotify taste data and song matches that " +
+            "Clears your search suggestions, your Interested and Not interested choices, and the saved Spotify taste data and song matches that " +
               "recommendations are built from, then Home is rebuilt from scratch. Your listening " +
               "history, stats, likes and playlists are not touched.",
           style = MaterialTheme.typography.bodyLarge,
@@ -121,6 +121,7 @@ fun PrivacySettings(
               runCatching {
                 com.aria.music.spotify.SpotifyProfileCache.clearAllPersisted(resetContext)
                 com.aria.app.spotify.SpotifyMatchStore.clearAutomatic()
+                com.aria.music.utils.RecommendationFeedback.clear(resetContext)
               }
               android.widget.Toast
                 .makeText(resetContext, "Recommendations reset", android.widget.Toast.LENGTH_SHORT)

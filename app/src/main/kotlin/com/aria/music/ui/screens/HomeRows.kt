@@ -213,6 +213,7 @@ fun rememberHomeRows(
   val newReleaseAlbums by viewModel.newReleaseAlbums.collectAsState()
   val learningDay by viewModel.learningDay.collectAsState()
   val regional by com.aria.music.utils.RegionalHome.state.collectAsState()
+  val notInterested by com.aria.music.utils.RecommendationFeedback.notInterestedArtists.collectAsState()
   val spotifyRows by spotifyViewModel.rows.collectAsState()
   val spotifySearched by spotifyViewModel.searchedPlaylists.collectAsState()
   // Changes each time the app opens, so the random picks differ.
@@ -238,11 +239,28 @@ fun rememberHomeRows(
     newReleaseAlbums,
     learningDay,
     regional,
+    notInterested,
     spotifyRows,
     spotifySearched,
     playerConnection,
   ) {
     val pc = playerConnection
+    // "Not interested" artists stay out of the recommendation rows.
+    val recommendedSongs =
+      with(com.aria.music.utils.RecommendationFeedback) { recommendedSongs.withoutNotInterested(notInterested) }
+    val discoverSongs =
+      with(com.aria.music.utils.RecommendationFeedback) { discoverSongs.withoutNotInterested(notInterested) }
+    val newReleaseSongs =
+      with(com.aria.music.utils.RecommendationFeedback) { newReleaseSongs.withoutNotInterested(notInterested) }
+    val regional =
+      with(com.aria.music.utils.RecommendationFeedback) {
+        regional.copy(
+          countryCharts = regional.countryCharts.withoutNotInterested(notInterested),
+          globalCharts = regional.globalCharts.withoutNotInterested(notInterested),
+          trending = regional.trending.withoutNotInterested(notInterested),
+          fresh = regional.fresh.withoutNotInterested(notInterested),
+        )
+      }
     fun play(title: String, metas: List<MediaMetadata>, start: Int = 0) {
       if (metas.isEmpty()) return
       pc?.playQueue(ListQueue(title = title, items = metas.map { it.toMediaItem() }, startIndex = start))
