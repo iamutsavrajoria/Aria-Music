@@ -8,9 +8,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.unit.dp
 
 /**
@@ -27,7 +27,6 @@ fun Modifier.activeToggleStyle(
   else
     this.drawWithContent {
       val outline = shape.createOutline(size, layoutDirection, this)
-      val path = Path().apply { addOutline(outline) }
       // Glow behind the icon.
       drawCircle(
         brush =
@@ -41,7 +40,20 @@ fun Modifier.activeToggleStyle(
       )
       drawContent()
       // Lit ring.
-      drawPath(path, color.copy(alpha = 0.65f), style = Stroke(width = 1.3.dp.toPx()))
+      val ringColor = color.copy(alpha = 0.65f)
+      val ringStroke = Stroke(width = 1.3.dp.toPx())
+      when (outline) {
+        is Outline.Rounded ->
+          drawRoundRect(
+            ringColor,
+            topLeft = Offset(outline.roundRect.left, outline.roundRect.top),
+            size = Size(outline.roundRect.width, outline.roundRect.height),
+            cornerRadius = CornerRadius(outline.roundRect.topLeftCornerRadius.x),
+            style = ringStroke,
+          )
+        is Outline.Generic -> drawPath(outline.path, ringColor, style = ringStroke)
+        is Outline.Rectangle -> drawRect(ringColor, style = ringStroke)
+      }
       // Glowing bar: a few wider, fainter bars under the sharp one fake the blur.
       val barW = 18.dp.toPx()
       val barH = 3.dp.toPx()

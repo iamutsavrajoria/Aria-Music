@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.graphics.layer.toImageBitmap
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
