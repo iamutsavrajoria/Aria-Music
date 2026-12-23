@@ -50,7 +50,13 @@ fun AriaSwitch(
       tween(180),
       label = "thumb",
     )
-  val offset by animateDpAsState(if (checked) 22.dp else 0.dp, tween(180), label = "offset")
+  val offset by
+    animateDpAsState(
+      if (checked) 22.dp else 0.dp,
+      androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 500f),
+      label = "offset",
+    )
+  val haptics = androidx.compose.ui.platform.LocalHapticFeedback.current
   Box(
     modifier =
       modifier
@@ -64,7 +70,10 @@ fun AriaSwitch(
               value = checked,
               enabled = enabled,
               role = Role.Switch,
-              onValueChange = onCheckedChange,
+              onValueChange = { v ->
+                haptics.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                onCheckedChange(v)
+              },
             )
           else Modifier,
         )

@@ -25,7 +25,7 @@ fun Modifier.pressScale(pressedScale: Float = 0.965f): Modifier = composed {
   var pressed by remember { mutableStateOf(false) }
   val scale by
     animateFloatAsState(
-      targetValue = if (pressed) pressedScale else 1f,
+      targetValue = if (pressed && !com.aria.music.utils.ReduceEffects.enabled) pressedScale else 1f,
       animationSpec = spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMedium),
       label = "pressScale",
     )

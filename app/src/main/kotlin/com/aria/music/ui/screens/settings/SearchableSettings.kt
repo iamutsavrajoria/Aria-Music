@@ -12,9 +12,44 @@ data class SearchableSetting(
   val route: String,
 )
 
+/** Settings added after the generated index above; kept by hand so search finds them too. */
+fun extraSearchableSettings(): List<SearchableSetting> =
+  listOf(
+    SearchableSetting(
+      "Reset recommendations and suggestions",
+      "Choose what to reset: search suggestions, Spotify taste, Interested and Not interested",
+      "Privacy",
+      "settings/privacy",
+    ),
+    SearchableSetting(
+      "Light follows your tilt",
+      "The glass highlight moves as you tilt the phone",
+      "Liquid glass",
+      "settings/appearance/liquidglass",
+    ),
+    SearchableSetting(
+      "Reduce effects",
+      "Turn off glass blur, light tilt and press springs",
+      "Liquid glass",
+      "settings/appearance/liquidglass",
+    ),
+    SearchableSetting(
+      "Full backup: include logins",
+      "Add Spotify and YouTube Music sign-ins to a manual backup",
+      "Backup and restore",
+      "settings/backup_restore",
+    ),
+    SearchableSetting(
+      "Auto backup: include logins",
+      "Add sign-ins to automatic backups",
+      "Backup and restore",
+      "settings/backup_restore",
+    ),
+  )
+
 @Composable
 fun getAllSearchableSettings(): List<SearchableSetting> {
-  return listOf(
+  return extraSearchableSettings() + listOf(
     SearchableSetting(
       stringResource(R.string.about),
       stringResource(R.string.about_desc),

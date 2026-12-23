@@ -400,6 +400,8 @@ fun NavGraphBuilder.navigationBuilder(
   }
 
   composable("settings") { SettingsScreen(navController, scrollBehavior) }
+
+  composable("settings/search") { com.aria.music.ui.screens.settings.SettingsSearchScreen(navController) }
   composable("blocked_artists") { BlockedArtistsScreen(navController) }
   composable("disliked_songs") { DislikedSongsScreen(navController) }
 

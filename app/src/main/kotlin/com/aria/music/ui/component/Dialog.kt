@@ -45,6 +45,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.aria.music.R
@@ -64,13 +69,50 @@ fun DefaultDialog(
     onDismissRequest = onDismiss,
     properties = DialogProperties(usePlatformDefaultWidth = false),
   ) {
+    val glass = useGlassSurfaces()
+    if (glass && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+      val window = (androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+      androidx.compose.runtime.SideEffect {
+        if (window != null) {
+          window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+          val params = window.attributes
+          params.blurBehindRadius = 40
+          window.attributes = params
+        }
+      }
+    }
+    var shown by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { shown = true }
+    val enter by androidx.compose.animation.core.animateFloatAsState(
+      if (shown) 1f else 0f,
+      androidx.compose.animation.core.spring(dampingRatio = 0.75f, stiffness = 380f),
+      label = "dialogEnter",
+    )
+    val dialogShape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
     Surface(
-      modifier = Modifier.padding(24.dp),
-      shape = AlertDialogDefaults.shape,
-      color = AlertDialogDefaults.containerColor,
-      tonalElevation = AlertDialogDefaults.TonalElevation,
+      modifier =
+        Modifier.padding(24.dp).graphicsLayer {
+          val sc = 0.9f + 0.1f * enter
+          scaleX = sc
+          scaleY = sc
+          alpha = enter.coerceIn(0f, 1f)
+        },
+      shape = dialogShape,
+      color = if (glass) Color.Transparent else AlertDialogDefaults.containerColor,
+      tonalElevation = if (glass) 0.dp else AlertDialogDefaults.TonalElevation,
     ) {
-      Column(horizontalAlignment = horizontalAlignment, modifier = modifier.padding(24.dp)) {
+      Column(
+        horizontalAlignment = horizontalAlignment,
+        modifier =
+          modifier
+            .then(
+              if (glass)
+                Modifier.background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f), dialogShape)
+                  .glassCard(dialogShape)
+              else Modifier,
+            )
+            .padding(24.dp),
+      ) {
         if (icon != null) {
           CompositionLocalProvider(
             LocalContentColor provides AlertDialogDefaults.iconContentColor,

@@ -69,6 +69,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.contentColorFor
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -1302,7 +1303,9 @@ class MainActivity : ComponentActivity() {
             com.aria.music.constants.LiquidGlassGyroKey,
             defaultValue = !com.aria.music.utils.DeviceTier.lowEnd,
           )
-        com.aria.music.ui.component.GlassTiltEffect(enabled = glassGyro)
+        val (reduceEffects) = rememberPreference(com.aria.music.constants.ReduceEffectsKey, defaultValue = false)
+        SideEffect { com.aria.music.utils.ReduceEffects.enabled = reduceEffects }
+        com.aria.music.ui.component.GlassTiltEffect(enabled = glassGyro && !reduceEffects)
 
         CompositionLocalProvider(
           LocalHapticFeedback provides customHapticFeedback,

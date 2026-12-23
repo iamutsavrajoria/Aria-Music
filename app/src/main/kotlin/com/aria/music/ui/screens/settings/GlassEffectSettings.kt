@@ -78,6 +78,8 @@ fun GlassEffectSettings(
       com.aria.music.constants.LiquidGlassGyroKey,
       defaultValue = !com.aria.music.utils.DeviceTier.lowEnd,
     )
+  val (reduceEffects, onReduceEffectsChange) =
+    rememberPreference(com.aria.music.constants.ReduceEffectsKey, defaultValue = false)
   val (vibrancy, onVibrancyChange) = rememberPreference(LiquidGlassVibrancyKey, defaultValue = 1f)
   val (blurRadius, onBlurRadiusChange) =
     rememberPreference(LiquidGlassBlurRadiusKey, defaultValue = 8f)
@@ -174,6 +176,26 @@ fun GlassEffectSettings(
               )
             },
             onClick = { onGlobalEnabledChange(!globalEnabled) },
+          ),
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.check),
+            title = { Text("Reduce effects") },
+            description = { Text("Turns off glass blur, light tilt and press springs. Best for slower phones") },
+            trailingContent = {
+              AriaSwitch(
+                checked = reduceEffects,
+                onCheckedChange = onReduceEffectsChange,
+                enabled = true,
+                thumbContent = {
+                  Icon(
+                    painter = painterResource(id = if (reduceEffects) R.drawable.check else R.drawable.close),
+                    contentDescription = null,
+                    modifier = Modifier.size(SwitchDefaults.IconSize),
+                  )
+                },
+              )
+            },
+            onClick = { onReduceEffectsChange(!reduceEffects) },
           ),
           Material3SettingsItem(
             icon = painterResource(R.drawable.check),

@@ -276,6 +276,7 @@ fun PrivacySettings(
       items =
         listOf(
           Material3SettingsItem(
+            isHighlighted = (highlightKey == "Reset recommendations and suggestions"),
             icon = painterResource(R.drawable.delete_history),
             title = { Text("Reset recommendations and suggestions") },
             description = {

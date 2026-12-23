@@ -10,6 +10,8 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -108,32 +110,29 @@ fun SettingsScreen(
       modifier = Modifier.padding(start = 8.dp, top = 24.dp, bottom = 16.dp),
     )
 
-    TextField(
-      value = searchQuery,
-      onValueChange = { searchQuery = it },
-      placeholder = { Text("Search settings") },
-      leadingIcon = {
+    androidx.compose.material3.Surface(
+      onClick = { navController.navigate("settings/search") },
+      shape = RoundedCornerShape(28.dp),
+      color = MaterialTheme.colorScheme.surfaceContainerHigh,
+      modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
+    ) {
+      androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 16.dp),
+      ) {
         Icon(
           imageVector = Icons.Rounded.Search,
           contentDescription = stringResource(R.string.search),
+          tint = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-      },
-      trailingIcon = {
-        if (searchQuery.isNotEmpty()) {
-          GlassIconButton(onClick = { searchQuery = "" }) {
-            Icon(imageVector = Icons.Rounded.Clear, contentDescription = "Clear")
-          }
-        }
-      },
-      shape = RoundedCornerShape(28.dp),
-      colors =
-        TextFieldDefaults.colors(
-          focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-          unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-          disabledIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-        ),
-      modifier = Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
-    )
+        Spacer(Modifier.width(12.dp))
+        Text(
+          "Search settings",
+          style = MaterialTheme.typography.bodyLarge,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
+    }
 
     val taggedItems = buildList<Pair<String, Material3SettingsItem>> {
       if (

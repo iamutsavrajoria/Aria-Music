@@ -55,6 +55,7 @@ data class GlassEffectConfig(
    */
   fun isEnabledFor(component: GlassComponent): Boolean =
     globalEnabled &&
+      !com.aria.music.utils.ReduceEffects.enabled &&
       // Android 11 and below have no real blur; they get the cheap frosted look, low-end or not.
       (!isGlassSupported() || !com.aria.music.utils.DeviceTier.lowEnd) &&
       when (component) {

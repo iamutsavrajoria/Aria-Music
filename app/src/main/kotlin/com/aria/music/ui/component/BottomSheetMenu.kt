@@ -127,7 +127,7 @@ fun BottomSheetMenu(
       state.isVisible = false
     },
     sheetState = sheetState,
-    containerColor = background,
+    containerColor = if (useGlassSurfaces()) background.copy(alpha = 0.78f) else background,
     contentColor = MaterialTheme.colorScheme.onSurface,
     dragHandle = {
       Box(
