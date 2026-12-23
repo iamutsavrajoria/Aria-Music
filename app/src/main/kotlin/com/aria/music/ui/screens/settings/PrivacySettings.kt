@@ -42,6 +42,7 @@ import com.aria.music.ui.component.Material3SettingsGroup
 import com.aria.music.ui.component.Material3SettingsItem
 import com.aria.music.ui.utils.backToMain
 import com.aria.music.utils.rememberPreference
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,6 +87,48 @@ fun PrivacySettings(
           },
         ) {
           Text(text = stringResource(android.R.string.ok))
+        }
+      },
+    )
+  }
+
+  var showResetRecommendationsDialog by remember { mutableStateOf(false) }
+  val resetScope = androidx.compose.runtime.rememberCoroutineScope()
+  val resetContext = androidx.compose.ui.platform.LocalContext.current
+
+  if (showResetRecommendationsDialog) {
+    DefaultDialog(
+      onDismiss = { showResetRecommendationsDialog = false },
+      content = {
+        Text(
+          text =
+            "Clears your search suggestions and the saved Spotify taste data and song matches that " +
+              "recommendations are built from, then Home is rebuilt from scratch. Your listening " +
+              "history, stats, likes and playlists are not touched.",
+          style = MaterialTheme.typography.bodyLarge,
+          modifier = Modifier.padding(horizontal = 18.dp),
+        )
+      },
+      buttons = {
+        TextButton(onClick = { showResetRecommendationsDialog = false }) {
+          Text(text = stringResource(android.R.string.cancel))
+        }
+        TextButton(
+          onClick = {
+            showResetRecommendationsDialog = false
+            database.query { clearSearchHistory() }
+            resetScope.launch {
+              runCatching {
+                com.aria.music.spotify.SpotifyProfileCache.clearAllPersisted(resetContext)
+                com.aria.app.spotify.SpotifyMatchStore.clearAutomatic()
+              }
+              android.widget.Toast
+                .makeText(resetContext, "Recommendations reset", android.widget.Toast.LENGTH_SHORT)
+                .show()
+            }
+          },
+        ) {
+          Text(text = "Reset")
         }
       },
     )
@@ -171,6 +214,24 @@ fun PrivacySettings(
             title = { Text(stringResource(R.string.clear_listen_history)) },
             description = { Text(stringResource(R.string.clear_listen_history_desc)) },
             onClick = { showClearListenHistoryDialog = true },
+          ),
+        ),
+    )
+
+    Spacer(modifier = Modifier.height(16.dp))
+
+    Material3SettingsGroup(
+      scrollState = scrollState,
+      title = "Recommendations",
+      items =
+        listOf(
+          Material3SettingsItem(
+            icon = painterResource(R.drawable.delete_history),
+            title = { Text("Reset recommendations and suggestions") },
+            description = {
+              Text("Start fresh: clears search suggestions and saved taste data, keeps your history and library")
+            },
+            onClick = { showResetRecommendationsDialog = true },
           ),
         ),
     )

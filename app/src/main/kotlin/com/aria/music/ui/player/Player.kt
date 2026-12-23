@@ -183,6 +183,7 @@ import com.aria.music.LocalDownloadUtil
 import com.aria.music.LocalListenTogetherManager
 import com.aria.music.LocalPlayerConnection
 import com.aria.music.R
+import com.aria.music.ui.component.activeToggleStyle
 import com.aria.music.applecanvas.AppleMusicCanvasProvider
 import com.aria.music.canvas.CanvasArtwork
 import com.aria.music.canvas.TidalCanvasProvider
@@ -1975,6 +1976,7 @@ fun BottomSheetPlayer(
                     .playerGlassBg(
                       textButtonColor.copy(alpha = if (shuffleOnA) 0.45f else 0.2f),
                     )
+                    .activeToggleStyle(shuffleOnA, glassContent(textButtonColor))
                     .clickable { playerConnection.player.shuffleModeEnabled = !shuffleOnA },
               ) {
                 Icon(
@@ -1998,6 +2000,7 @@ fun BottomSheetPlayer(
                       alpha = if (repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF) 0.45f else 0.2f,
                     ),
                   )
+                  .activeToggleStyle(repeatMode != androidx.media3.common.Player.REPEAT_MODE_OFF, glassContent(textButtonColor))
                   .clickable { playerConnection.player.toggleRepeatMode() },
             ) {
               Icon(

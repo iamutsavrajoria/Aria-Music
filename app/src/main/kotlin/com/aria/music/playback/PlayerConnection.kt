@@ -162,10 +162,20 @@ class PlayerConnection(
           } catch (_: Exception) {
             androidx.media3.common.C.TIME_UNSET
           }
-        com.aria.music.playback.PlaybackCutoffGuard.computeEffectiveDuration(
-          meta?.duration,
-          playerDur,
-        )
+        val effective =
+          com.aria.music.playback.PlaybackCutoffGuard.computeEffectiveDuration(
+            meta?.duration,
+            playerDur,
+          )
+        timber.log.Timber.tag("Timeline")
+          .d(
+            "duration: id=%s metadata=%ss player=%s effective=%s",
+            meta?.id,
+            meta?.duration,
+            if (playerDur == androidx.media3.common.C.TIME_UNSET) "unset" else "${playerDur / 1000}s",
+            "${effective / 1000}s",
+          )
+        effective
       }
       .stateIn(scope, SharingStarted.Lazily, 0L)
 
@@ -644,7 +654,29 @@ class PlayerConnection(
       }
 
       launch {
+        var lastPos = -1L
+        var samePosTicks = 0
+        var stallLogged = false
+        var overrunLogged = false
         while (true) {
+          // Diagnostics for the debug log: a position that does not move while "playing", and a
+          // position past the end of the bar.
+          val pos = player.currentPosition
+          val dur = player.duration
+          if (player.playWhenReady && player.playbackState == Player.STATE_READY) {
+            if (pos == lastPos) samePosTicks++ else { samePosTicks = 0; stallLogged = false }
+            if (samePosTicks >= 10 && !stallLogged) {
+              stallLogged = true
+              Timber.tag("Timeline").w("position stuck at %dms for 5s while playing (duration=%dms, isPlaying=%s)", pos, dur, player.isPlaying)
+            }
+          }
+          if (dur != androidx.media3.common.C.TIME_UNSET && pos > dur + 1500 && !overrunLogged) {
+            overrunLogged = true
+            Timber.tag("Timeline").w("position %dms is past duration %dms", pos, dur)
+          } else if (dur == androidx.media3.common.C.TIME_UNSET || pos <= dur) {
+            overrunLogged = false
+          }
+          lastPos = pos
           if (player.isPlaying) {
             val currentSegments = sponsorBlockSegments.value
             if (currentSegments.isNotEmpty()) {

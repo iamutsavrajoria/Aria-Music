@@ -55,7 +55,7 @@ object AutoBackup {
         database.checkpoint()
         context.contentResolver.openOutputStream(target)!!.use { out ->
           ZipOutputStream(out.buffered()).use { zip ->
-            if (context.dataStore[BackupIncludeSettingsKey] == true) {
+            if (context.dataStore[BackupIncludeSettingsKey] != false) {
               val full = context.dataStore[com.aria.music.constants.AutoBackupIncludeLoginsKey] == true
               val f =
                 if (full) java.io.File(context.filesDir, "datastore/settings.preferences_pb")

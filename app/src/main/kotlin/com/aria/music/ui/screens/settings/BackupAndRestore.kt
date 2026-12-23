@@ -140,7 +140,7 @@ fun BackupAndRestore(
   val (autoEnabled, setAutoEnabled) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.AutoBackupEnabledKey, true)
   val (includeSettings, setIncludeSettings) =
-    com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeSettingsKey, false)
+    com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeSettingsKey, true)
   val (includeLogins, setIncludeLogins) =
     com.aria.music.utils.rememberPreference(com.aria.music.constants.BackupIncludeLoginsKey, false)
   val (autoIncludeLogins, setAutoIncludeLogins) =

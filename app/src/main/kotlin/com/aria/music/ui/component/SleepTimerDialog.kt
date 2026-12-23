@@ -63,7 +63,7 @@ fun SleepTimerDialog(
   onDismiss: () -> Unit,
   onStart: (minutes: Int) -> Unit,
 ) {
-  var minutes by remember { mutableFloatStateOf(SLEEP_MIN.toFloat()) }
+  var minutes by remember { mutableFloatStateOf(30f) }
   val chosen = minutes.toInt()
   val glass = useGlassSurfaces()
   val shape = RoundedCornerShape(32.dp)

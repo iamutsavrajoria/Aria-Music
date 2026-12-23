@@ -381,6 +381,14 @@ class App : Application(), SingletonImageLoader.Factory, Configuration.Provider 
       .apply {
         crossfade(true)
         allowHardware(false)
+        // Failed cover loads go to the debug log (Settings, Storage, Copy debug log).
+        eventListener(
+          object : coil3.EventListener() {
+            override fun onError(request: coil3.request.ImageRequest, result: coil3.request.ErrorResult) {
+              Timber.tag("Image").w(result.throwable, "Image failed: %s", request.data.toString().take(120))
+            }
+          },
+        )
         components {
           add(YouTubeThumbnailFallbackInterceptor())
           add(LocalAlbumArtFetcher.Factory())

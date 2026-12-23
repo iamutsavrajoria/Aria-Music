@@ -56,7 +56,7 @@ constructor(
       runCatching {
         context.applicationContext.contentResolver.openOutputStream(uri)?.use {
           it.buffered().zipOutputStream().use { outputStream ->
-            if (context.dataStore[com.aria.music.constants.BackupIncludeSettingsKey] == true) {
+            if (context.dataStore[com.aria.music.constants.BackupIncludeSettingsKey] != false) {
               val full = context.dataStore[com.aria.music.constants.BackupIncludeLoginsKey] == true
               // A normal backup carries settings only; the logins go in only for a full backup.
               val source =
