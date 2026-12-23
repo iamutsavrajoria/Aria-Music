@@ -6,7 +6,7 @@
 package com.aria.music.ui.component
 
 import android.content.Context
-import androidx.compose.material3.AlertDialog
+import com.aria.music.ui.component.GlassAlertDialog as AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable

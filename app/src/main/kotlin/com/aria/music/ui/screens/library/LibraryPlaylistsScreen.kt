@@ -704,7 +704,7 @@ fun LibraryPlaylistsScreen(
   }
 
   folderToDelete?.let { folder ->
-    androidx.compose.material3.AlertDialog(
+    com.aria.music.ui.component.GlassAlertDialog(
       onDismissRequest = { folderToDelete = null },
       title = { androidx.compose.material3.Text("Delete \"${folder.name}\"?") },
       text = {

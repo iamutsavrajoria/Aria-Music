@@ -392,3 +392,43 @@ fun TextFieldDialog(
     }
   }
 }
+
+/**
+ * Drop-in for Material 3's AlertDialog that uses Aria's glass dialog (frosted where blur is not
+ * available). Shape and colour arguments are accepted so existing calls compile, but the glass
+ * surface decides how the dialog looks.
+ */
+@Composable
+fun GlassAlertDialog(
+  onDismissRequest: () -> Unit,
+  confirmButton: @Composable () -> Unit,
+  modifier: Modifier = Modifier,
+  dismissButton: (@Composable () -> Unit)? = null,
+  icon: (@Composable () -> Unit)? = null,
+  title: (@Composable () -> Unit)? = null,
+  text: (@Composable () -> Unit)? = null,
+  @Suppress("UNUSED_PARAMETER") shape: androidx.compose.ui.graphics.Shape? = null,
+  @Suppress("UNUSED_PARAMETER") containerColor: Color = Color.Unspecified,
+  @Suppress("UNUSED_PARAMETER") iconContentColor: Color = Color.Unspecified,
+  @Suppress("UNUSED_PARAMETER") titleContentColor: Color = Color.Unspecified,
+  @Suppress("UNUSED_PARAMETER") textContentColor: Color = Color.Unspecified,
+  @Suppress("UNUSED_PARAMETER") tonalElevation: androidx.compose.ui.unit.Dp = 0.dp,
+  @Suppress("UNUSED_PARAMETER") properties: DialogProperties = DialogProperties(),
+) {
+  DefaultDialog(
+    onDismiss = onDismissRequest,
+    modifier = modifier,
+    icon = icon,
+    title = title,
+    horizontalAlignment = if (icon != null) Alignment.CenterHorizontally else Alignment.Start,
+    buttons = {
+      dismissButton?.invoke()
+      confirmButton()
+    },
+    content = {
+      if (text != null) {
+        ProvideTextStyle(MaterialTheme.typography.bodyMedium) { text() }
+      }
+    },
+  )
+}

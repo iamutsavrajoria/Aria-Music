@@ -1851,7 +1851,7 @@ class MainActivity : ComponentActivity() {
           val incomingPair by lanSyncManager.incomingPairRequest.collectAsState()
           incomingPair?.let { pairReq ->
             var codeInput by remember(pairReq.peer.id, pairReq.expiresAtMs) { mutableStateOf("") }
-            androidx.compose.material3.AlertDialog(
+            com.aria.music.ui.component.GlassAlertDialog(
               onDismissRequest = { lanSyncManager.dismissIncomingPairRequest() },
               title = { Text("Pair with ${pairReq.peer.name}") },
               text = {

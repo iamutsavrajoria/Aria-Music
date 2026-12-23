@@ -124,7 +124,7 @@ fun QueueMenu(
   var showWhyDialog by rememberSaveable { mutableStateOf(false) }
 
   if (showWhyDialog) {
-    androidx.compose.material3.AlertDialog(
+    com.aria.music.ui.component.GlassAlertDialog(
       onDismissRequest = { showWhyDialog = false },
       title = { androidx.compose.material3.Text(text = "Aria Brain Recommendation") },
       text = {
